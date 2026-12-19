@@ -86,6 +86,7 @@
       concK: S(), squint: S(), tilt: S(), thinkSide: 1, readStep: 0, readLine: 0,
       nextThinkVar: 0, tiltUntil: 0, tiltDir: 1, hmmUntil: 0, wasThinking: false,
       readPhase: 'read', readUntil: 0, turnUntil: 0, segLeft: 2, wasReading: false, unsquintAt: 0,
+      readSlow: false, burstUntil: 0, nextBurst: 0,      // reading speed: fast by default, rare slow segments, bursts
       wide: S(), ringSlow: S(1),
       absorb: [], flashes: [], nextAbsorb: 0,
     };
@@ -170,7 +171,12 @@
           p.readStep++;
           if (p.readStep > 5) { p.readStep = 0; p.readLine = (p.readLine + 1) % 3; }
           p.micro = { x: -.08 + p.readStep * .035, y: -.015 + p.readLine * .015 };
-          p.nextMicro = T + (p.readStep ? rand(.22, .36) : rand(.4, .6));
+          // reading speed: fast by default ("goes through information very fast"); while squinting it suddenly
+          // switches to short bursts of very fast reading; rarely a whole segment at the old, calm pace
+          const burst = T < p.burstUntil;
+          p.nextMicro = T + (p.readSlow ? (p.readStep ? rand(.22, .36) : rand(.4, .6))
+                          : burst ? (p.readStep ? rand(.05, .075) : rand(.09, .12))
+                          : (p.readStep ? rand(.11, .17) : rand(.2, .28)));
         } else { p.micro = { x: rand(-.035, .035), y: rand(-.025, .025) }; p.nextMicro = T + rand(.35, .9); }
       }
       const m = p.mood, on = m.power === 'on';
@@ -183,6 +189,7 @@
       if (thinking && !p.wasThinking) {
         p.thinkSide = Math.random() < .5 ? -1 : 1; p.nextGaze = T; p.nextThinkVar = T + rand(12, 22);
         p.readPhase = 'read'; p.readUntil = T + rand(2.5, 6.5); p.segLeft = pick(PONDER_EVERY);
+        p.readSlow = false; p.nextBurst = T + rand(.8, 2.5);
       }
       p.wasThinking = thinking;
       // Reading comes in segments: 'read' (with a squint) and 'scan' (normal eyes), in a loose random order and with
@@ -204,6 +211,16 @@
           const next = p.readPhase === 'read' ? (r < .75 ? 'scan' : 'read') : (r < .65 ? 'read' : 'scan');
           p.readPhase = next; p.readUntil = T + (next === 'read' ? rand(2.5, 6.5) : rand(2, 5));
         }
+      }
+      if (thinking && p.readPhase !== p.lastSeg) {    // a new segment: rarely a calm one, bursts only while squinting
+        p.lastSeg = p.readPhase;
+        p.readSlow = p.readPhase !== 'ponder' && Math.random() < .1;
+        p.burstUntil = 0; p.nextBurst = T + rand(.6, 2.2);
+      }
+      if (thinking && p.readPhase === 'read' && !p.readSlow && T > p.nextBurst && T > p.burstUntil) {
+        p.burstUntil = T + rand(.7, 1.5);             // sudden burst of very fast reading
+        p.nextBurst = p.burstUntil + rand(1.2, 3);
+        p.nextMicro = T;                              // switch at once, not after the current step
       }
       if (thinking && T > p.nextThinkVar && act.phase === 'idle' && p.readPhase !== 'ponder') {
         const r = Math.random();
