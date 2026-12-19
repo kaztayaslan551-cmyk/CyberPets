@@ -571,34 +571,47 @@
       const flip = (burst ? 16 : 7) * dt * .5;        // actively flipping digits
       for (const c of hud.chars) if (Math.random() < flip) c.ch = c.ch === '0' ? '1' : '0';
     }
+    // The strip is a real 3D ribbon: a band on a tilted circular orbit around the head. Every glyph is glued flat
+    // onto that band with its face turned inward, to the pet (the pet reads it, not us). So nothing is a billboard:
+    // each glyph is drawn through the affine map of its own little patch of the band (orthographic projection),
+    // and the look follows from the geometry — in front of the pet we see the glyphs from behind (mirrored),
+    // towards the side they turn edge-on and get narrow, tilted along the band.
     function drawHud(cx, cy) {
       if (!hud.chars.length) return;
-      const ra = R * HUD.ra, b = R * HUD.b, oy = cy + R * HUD.yc;
+      const ra = R * HUD.ra, yc = R * HUD.yc;
+      const sa = HUD.b / HUD.ra, ca = Math.sqrt(1 - sa * sa);   // orbit tilt: seen a little from above
+      const P = a => ({ x: ra * Math.sin(a), y: yc + ra * Math.cos(a) * sa, z: ra * Math.cos(a) * ca });   // on the orbit
+      const Tg = a => ({ x: Math.cos(a), y: -Math.sin(a) * sa, z: -Math.sin(a) * ca });                  // along it
+      const N = { x: 0, y: -ca, z: sa };              // across the band ("up" of the ribbon)
       // s = 0 at the entry end, 1 at the exit end; the angle runs from the pet's left to its right
       const th0 = hud.side < 0 ? 5 * Math.PI / 180 : 75 * Math.PI / 180;
       const th = s => th0 - HUD.span * s;
+      const half = R * .1;                            // half-width of the band
       ctx.save();
-      // crisp ends: clip to the wedge between the two end angles (glyphs are cut, not faded)
-      const far = R * 4, A = th(0), B = th(1);
-      ctx.beginPath(); ctx.moveTo(cx, oy);
-      for (let k = 0; k <= 8; k++) { const a = A + (B - A) * k / 8; ctx.lineTo(cx + Math.sin(a) * far, oy + Math.cos(a) * far * (b / ra)); }
+      // crisp ends: clip to the band itself, so both ends are cut straight across the ribbon
+      ctx.beginPath();
+      const K = 24;
+      for (let k = 0; k <= K; k++) { const q = P(th(k / K)); ctx.lineTo(cx + q.x + N.x * half, cy + q.y + N.y * half); }
+      for (let k = K; k >= 0; k--) { const q = P(th(k / K)); ctx.lineTo(cx + q.x - N.x * half, cy + q.y - N.y * half); }
       ctx.closePath(); ctx.clip();
       ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       ctx.font = `700 ${Math.round(R * .078)}px ui-monospace, Consolas, monospace`;
-      const rx = R * 1.02, ry = R * 1.02;             // roughly the body, to darken the digits over it
       for (const c of hud.chars) {
         if (c.s < -.04 || c.s > 1.04) continue;
-        const a = th(c.s), X = Math.sin(a), Z = Math.cos(a);
-        const depth = .72 + .28 * Z;
-        const x = cx + X * ra, y = oy + Z * b + c.row * R * .05 * depth;
+        const a = th(c.s), q = P(a), T = Tg(a);
+        const off = c.row * R * .05;                  // two rows across the band
+        const x = cx + q.x + N.x * off, y = cy + q.y + N.y * off;
+        const k = 1 + .1 * (q.z / ra);                // a touch of perspective: nearer = slightly bigger
         const tw = .5 + .5 * Math.sin(p.T * 7 + c.tw);
-        const overBody = ((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2 < 1;
+        const overBody = q.z > 0 && ((x - cx) / (R * 1.02)) ** 2 + ((y - cy) / (R * 1.02)) ** 2 < 1;
         ctx.save();
-        ctx.translate(x, y); ctx.rotate(Math.atan2(-b * X, ra * Z));
-        ctx.scale(Math.max(.32, Z) * depth, depth);   // squeezed towards the side: it wraps around the head
+        // glyph axes on the band, facing inward: reading direction = -tangent (the pet's left -> right),
+        // glyph "down" = -band up. Projected to the screen this is a plain 2D affine map.
+        ctx.translate(x, y);
+        ctx.transform(-T.x * k, -T.y * k, -N.x * k, -N.y * k, 0, 0);
         if (overBody) {                               // darker green over the white body, bright green in the air
           ctx.shadowColor = 'rgba(40,200,110,.55)'; ctx.shadowBlur = 5;
-          ctx.fillStyle = `hsla(146,90%,${30 + 10 * tw}%,${.9})`;
+          ctx.fillStyle = `hsla(146,90%,${30 + 10 * tw}%,.9)`;
         } else {
           ctx.shadowColor = 'rgba(70,255,140,.9)'; ctx.shadowBlur = 8;
           ctx.fillStyle = `hsla(${136 + 12 * tw},95%,${56 + 22 * tw}%,${.7 + .3 * tw})`;
