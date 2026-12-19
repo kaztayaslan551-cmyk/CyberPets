@@ -323,7 +323,7 @@
       updateFx(dt, heat, sleepK);
       updateAbsorb(dt);
       updateRings(dt);
-      updateData(dt);
+      updateHud(dt);
 
       // body turn (spin) with weight, then unwrap the full turn once it has settled
       spring(p.spinB, spinTarget(), 75, 12, dt);
@@ -541,50 +541,81 @@
         }
       }
     }
-    // ---------- binary stream: what he is reading, floating in the air where he looks ----------
-    // A small cloud of 0/1 (no hard frame: the edges fade out). The digits keep flipping; the line in the middle is
-    // the one being read: a bright cursor runs along it in step with the eye jumps, and when the eyes return to the
-    // start of a line the stream glides up by one row. Drawn in the background, so rings and pet pass in front.
-    const DATA_COLS = 11, DATA_ROWS = 9, DCW = 12.5, DCH = 16.5;
-    const dataRow = () => Array.from({ length: DATA_COLS }, () => (Math.random() < .5 ? '0' : '1'));
-    const data = { rows: Array.from({ length: DATA_ROWS }, dataRow), scroll: S(0), side: [S(), S()], line: 0 };
-    function updateData(dt) {
-      const think = p.concK.x > .5, reading = think && p.readPhase !== 'ponder';
-      data.side.forEach((s, i) => spring(s, think && p.thinkSide === (i ? 1 : -1) ? (reading ? 1 : .5) : 0, 10, 6, dt));
-      if (p.readLine !== data.line) {                 // line finished -> the stream moves up one row
-        data.line = p.readLine; data.rows.shift(); data.rows.push(dataRow()); data.scroll.x += 1;
-      }
-      spring(data.scroll, 0, 55, 13, dt);
-      const rate = (p.T < p.burstUntil ? 2.4 : reading ? .8 : .15) * dt;   // flips per digit per second
-      for (const row of data.rows) for (let c = 0; c < DATA_COLS; c++) if (Math.random() < rate) row[c] = row[c] === '0' ? '1' : '0';
+    // ---------- reading HUD: a quarter of an orbit right in front of the eyes, made of green binary ----------
+    // Like a floating screen: two rows of 0/1 run along a short curved strip just above eye level, centred where he
+    // looks, drawn over everything. The digits flip actively and flow from the pet's left to its right (screen right
+    // to left), as if he reads them. Pondering: the stream speeds off past the right end and is gone. Reading again:
+    // it bursts back in from the left end (screen right) and slows down to the reading pace.
+    const HUD_SPACE = .085;                           // gap between characters, in arc units (-1..1 = the quarter)
+    const hud = { chars: [], v: S(-.35), active: false };
+    function hudSpawn(s) {
+      for (const row of [-1, 1]) hud.chars.push({ s: s + rand(-.012, .012), row, ch: Math.random() < .5 ? '0' : '1', tw: rand(0, TAU) });
     }
-    function drawData() {
-      const cur = (DATA_ROWS - 1) / 2, reading = p.concK.x > .5 && p.readPhase !== 'ponder';
-      const col = 1.5 + p.readStep * 1.45;            // cursor position along the line follows the eye steps
-      for (let i = 0; i < 2; i++) {
-        const vis = clamp(data.side[i].x, 0, 1);
-        if (vis < .02) continue;
-        const side = i ? 1 : -1;
-        ctx.save();
-        ctx.translate(p.x + side * R * .98, p.y - R * 1.08); ctx.rotate(-side * .07);
-        ctx.font = `600 ${Math.round(DCH * .82)}px ui-monospace, Consolas, monospace`;
-        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-        for (let r = 0; r < DATA_ROWS; r++) {
-          const y = (r - cur + data.scroll.x) * DCH, ny = y / (DCH * 3.6);
-          if (Math.abs(ny) > 1) continue;
-          const onLine = reading && Math.abs(y) < DCH * .5;
-          for (let c = 0; c < DATA_COLS; c++) {
-            const x = (c - (DATA_COLS - 1) / 2) * DCW, nx = x / (DCW * DATA_COLS * .5);
-            const edge = clamp(1 - (nx * nx * .85 + ny * ny), 0, 1);           // soft cloud edges, no rectangle
-            const hl = onLine ? clamp(1 - Math.abs(c - col) / 1.6, 0, 1) : 0;   // the reading cursor
-            const hue = 190 + 70 * (c / (DATA_COLS - 1));
-            if (hl > .2) softEllipse(x, y, DCW * 1.3, DCH * .85, 0, [[0, `hsla(${hue},100%,70%,${.3 * hl * vis})`], [1, `hsla(${hue},100%,70%,0)`]]);
-            ctx.fillStyle = `hsla(${hue},90%,${72 + 22 * hl}%,${((.42 + (onLine ? .18 : 0)) * edge + .6 * hl) * vis})`;
-            ctx.fillText(data.rows[r][c], x, y);
+    function updateHud(dt) {
+      const active = p.concK.x > .5 && p.readPhase !== 'ponder', burst = p.T < p.burstUntil;
+      if (active && !hud.active) {                    // bursts in from the screen-right end and slows down
+        for (let s = 1.05; s < 3.2; s += HUD_SPACE) hudSpawn(s);
+        hud.v.x = -3.4;
+      }
+      hud.active = active;
+      spring(hud.v, active ? (burst ? -.95 : -.38) : -3.2, active ? 6 : 10, active ? 4.6 : 5, dt);
+      for (const c of hud.chars) c.s += hud.v.x * dt;
+      if (active) {                                   // keep the strip full while reading
+        let maxS = -9; for (const c of hud.chars) if (c.s > maxS) maxS = c.s;
+        for (let s = maxS + HUD_SPACE; s < 1.14; s += HUD_SPACE) hudSpawn(s);
+      }
+      hud.chars = hud.chars.filter(c => c.s > -1.15);
+      const flip = (burst ? 16 : 7) * dt * .5;        // actively flipping digits
+      for (const c of hud.chars) if (Math.random() < flip) c.ch = c.ch === '0' ? '1' : '0';
+    }
+    function drawHud(cx, cy) {
+      if (!hud.chars.length) return;
+      const Ra = R * 1.12, bow = R * .3;              // strip radius and how much its ends curve up (ring seen from above)
+      const yawC = p.lookX.x * .5 + p.spinB.x, pitch = p.lookY.x * .36;
+      const yC = Math.sin(pitch) * R * .95 - R * .06;   // just above eye level, following the gaze
+      const vis = clamp(p.concK.x, 0, 1);
+      // the "glass": a translucent dark-green band with thin glowing edges, fading out at both ends.
+      // It fades in/out with how full the strip is, so it leaves and arrives together with the digits.
+      let fill = 0; for (const c of hud.chars) if (Math.abs(c.s) < 1) fill++;
+      const glass = vis * clamp(fill / (2 * 2 / HUD_SPACE), 0, 1);
+      if (glass > .02) {
+        const pt = s => { const th = s * Math.PI / 4 + yawC, Z = Math.cos(th);
+          return { x: cx + Math.sin(th) * Ra, y: cy + yC - (1 - Z) * bow, z: Z }; };
+        ctx.save(); ctx.lineCap = 'round';
+        const M = 36;
+        for (let k = 0; k < M; k++) {
+          const s0 = -1.12 + 2.24 * k / M, s1 = s0 + 2.24 / M, q0 = pt(s0), q1 = pt(s1);
+          const e = clamp((1.12 - Math.abs((s0 + s1) / 2)) / .4, 0, 1) * glass, d = .72 + .28 * q0.z;
+          ctx.strokeStyle = `rgba(4,26,16,${.42 * e})`; ctx.lineWidth = R * .155 * d;
+          ctx.beginPath(); ctx.moveTo(q0.x, q0.y); ctx.lineTo(q1.x, q1.y); ctx.stroke();
+          ctx.strokeStyle = `rgba(110,255,160,${.32 * e})`; ctx.lineWidth = 1.2;
+          for (const off of [-1, 1]) {
+            ctx.beginPath(); ctx.moveTo(q0.x, q0.y + off * R * .078 * d); ctx.lineTo(q1.x, q1.y + off * R * .078 * d); ctx.stroke();
           }
         }
         ctx.restore();
       }
+      ctx.save();
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.font = `700 ${Math.round(R * .075)}px ui-monospace, Consolas, monospace`;
+      ctx.shadowColor = 'rgba(70,255,140,.85)'; ctx.shadowBlur = 8;
+      for (const c of hud.chars) {
+        if (Math.abs(c.s) > 1.12) continue;
+        const th = c.s * Math.PI / 4 + yawC, X = Math.sin(th), Z = Math.cos(th);
+        if (Z < .05) continue;
+        const depth = .72 + .28 * Z;
+        const x = cx + X * Ra, y = cy + yC - (1 - Z) * bow + c.row * R * .048 * depth;
+        const edge = clamp((1.12 - Math.abs(c.s)) / .32, 0, 1);       // fades out at both ends of the quarter
+        const tw = .5 + .5 * Math.sin(p.T * 7 + c.tw);
+        const a = edge * vis * (.62 + .38 * tw);
+        ctx.save();
+        ctx.translate(x, y); ctx.rotate(Math.atan2(-X * bow, Ra * Z));
+        ctx.scale(Math.max(.3, Z) * depth, depth);   // squeezed towards the ends: it wraps around the head
+        ctx.fillStyle = `hsla(${136 + 14 * tw},95%,${58 + 22 * tw}%,${a})`;
+        ctx.fillText(c.ch, 0, 0);
+        ctx.restore();
+      }
+      ctx.restore();
     }
 
     // particles leave the front of a ring and sink into the head
@@ -717,7 +748,6 @@
         softEllipse(x, y, n.r * 1.25, n.r, 0, [[0, `rgba(${r},${g},${b},${n.a})`], [.5, `rgba(${r},${g},${b},${n.a * .45})`], [1, `rgba(${r},${g},${b},0)`]]);
       }
       drawMotes(false);
-      drawData();                                     // binary stream in the air, behind rings and pet
 
       const s = p.squash.x;
       const cx = p.x, cy = p.y;
@@ -762,6 +792,7 @@
       drawFx(cx, cy, R * sx, R * sy, 'sweat');
       drawRings(cx, cy, true);                        // ... front halves over it
       drawAbsorb(cx, cy);
+      drawHud(cx, cy);                                // reading strip in front of the eyes, over everything
       ctx.restore();
 
       drawFx(cx, cy, 0, 0, 'z');
