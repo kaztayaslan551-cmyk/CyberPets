@@ -1,0 +1,18 @@
+# Old 3D/AI-video bear drafts: superseded by the 2D pet, never uploaded
+Demo_animations/
+assets/clips/
+*.mp4
+*.mjpeg
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# OS / editors
+Thumbs.db
+desktop.ini
+.DS_Store
+.vscode/
+.idea/
