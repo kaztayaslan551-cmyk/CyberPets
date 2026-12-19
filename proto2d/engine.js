@@ -80,6 +80,10 @@
       mood: { attention: 'idle', thinkCount: 0, heat: 0, power: 'on' },
       thinkVis: S(), waitK: S(), sleepK: S(), offK: S(), crashK: S(), heatK: S(), zoom: S(1),
       breathPh: 0, knocks: [], fx: [], nextSweat: 0, nextZ: 0, celebrateQueued: 0,
+      // thinking: concentration (concK), squint, head tilt, reading pattern, variations, absorbed particles
+      concK: S(), squint: S(), tilt: S(), thinkSide: 1, readStep: 0, readLine: 0,
+      nextThinkVar: 0, tiltUntil: 0, tiltDir: 1, hmmUntil: 0, wasThinking: false,
+      absorb: [], flashes: [], nextAbsorb: 0,
     };
     // yaw spring (k, d), vertical spring (kd, dd), how much the eye is thrown by body acceleration (g)
     const EYE = [{ k: 1000, d: 19, kd: 210, dd: 11, g: .22 }, { k: 600, d: 16, kd: 160, dd: 9, g: .17 }];
@@ -93,10 +97,8 @@
       if (!force && m.attention === 'waiting' && m.power === 'on') {          // looks at you and waits
         p.gaze = { x: rand(-.06, .06), y: rand(-.02, .06) }; p.nextGaze = p.T + rand(1.5, 3); return;
       }
-      if (!force && m.attention === 'thinking' && m.power === 'on' && r < .8) { // looks up and aside, "inside"
-        const side = Math.random() < .5 ? -1 : 1;
-        nx = side * rand(.35, .7); ny = rand(-.6, -.32); hold = rand(1.4, 3.2);
-        p.gaze = { x: nx, y: ny }; p.nextGaze = p.T + hold; return;
+      if (!force && m.attention === 'thinking' && m.power === 'on') {  // concentrated: up and aside, no wandering
+        p.gaze = { x: p.thinkSide * rand(.42, .58), y: rand(-.5, -.38) }; p.nextGaze = p.T + rand(6, 12); return;
       }
       if (force) { nx = (p.gaze.x > 0 ? -1 : 1) * rand(.75, .95); ny = rand(-.2, .3); hold = rand(1.6, 2.4); }
       else if (r < .45) { nx = rand(-.12, .12); ny = rand(-.08, .1); hold = rand(2.2, 4.5); }   // look at the viewer
@@ -112,7 +114,7 @@
       const b = p.blinks;
       if (b.length && p.T - b[b.length - 1].t0 < .35) return;
       b.push({ t0: p.T, type });
-      p.nextBlink = p.T + rand(2.4, 5.8);
+      p.nextBlink = p.T + (p.concK.x > .5 ? rand(5, 9) : rand(2.4, 5.8));
     }
     function quick(t) {
       if (t < 0) return 0;
@@ -130,6 +132,7 @@
         let v = 0;
         if (b.type === 'quick') v = quick(t);
         else if (b.type === 'double') v = Math.max(quick(t), quick(t - .24));
+        else if (b.type === 'slow') v = t < .16 ? easeIn(t / .16) : t < .24 ? 1 : t < .56 ? 1 - easeOut((t - .24) / .32) : 0;
         else if (b.type === 'sleepy') v = t < .3 ? sl * easeInOut(t / .3) : t < .95 ? sl : t < 1.35 ? sl * (1 - easeInOut((t - .95) / .4)) : 0;
         c = Math.max(c, v);
       }
@@ -156,9 +159,34 @@
       const T = p.T, act = p.act;
 
       if (T > p.nextGaze && act.phase === 'idle') pickGaze(false);
-      if (T > p.nextMicro) { p.micro = { x: rand(-.035, .035), y: rand(-.025, .025) }; p.nextMicro = T + rand(.35, .9); }
+      if (T > p.nextMicro) {
+        if (p.concK.x > .5) {                         // "reading": small steps along a line, then back to its start
+          p.readStep++;
+          if (p.readStep > 5) { p.readStep = 0; p.readLine = (p.readLine + 1) % 3; }
+          p.micro = { x: -.08 + p.readStep * .035, y: -.015 + p.readLine * .015 };
+          p.nextMicro = T + (p.readStep ? rand(.22, .36) : rand(.4, .6));
+        } else { p.micro = { x: rand(-.035, .035), y: rand(-.025, .025) }; p.nextMicro = T + rand(.35, .9); }
+      }
       const m = p.mood, on = m.power === 'on';
-      if (T > p.nextBlink && !p.spin.on && on) { const r = Math.random(); startBlink(r < .72 ? 'quick' : r < .88 ? 'double' : 'sleepy'); }
+      if (T > p.nextBlink && !p.spin.on && on) {
+        const r = Math.random();
+        startBlink(p.concK.x > .5 ? (r < .8 ? 'slow' : 'quick') : r < .72 ? 'quick' : r < .88 ? 'double' : 'sleepy');
+      }
+      // thinking: concentration and its small variations every 20-40 s (look to the other side / tilt / "hmm")
+      const thinking = on && m.attention === 'thinking';
+      if (thinking && !p.wasThinking) { p.thinkSide = Math.random() < .5 ? -1 : 1; p.nextGaze = T; p.nextThinkVar = T + rand(12, 22); }
+      p.wasThinking = thinking;
+      if (thinking && T > p.nextThinkVar && act.phase === 'idle') {
+        const r = Math.random();
+        if (r < .4) { p.thinkSide *= -1; p.nextGaze = T + .12; startBlink('slow'); }
+        else if (r < .75) { p.tiltUntil = T + rand(2.2, 3.6); p.tiltDir = Math.random() < .5 ? -1 : 1; }
+        else { p.squash.v -= 1.9; p.hmmUntil = T + .9; }
+        p.nextThinkVar = T + rand(20, 40);
+      }
+      spring(p.concK, thinking ? 1 : 0, 14, 7, dt);
+      spring(p.squint, (thinking ? .22 : 0) + (T < p.hmmUntil ? .14 : 0), 40, 11, dt);
+      spring(p.tilt, thinking && T < p.tiltUntil ? p.tiltDir * .11 : 0, 18, 6.5, dt);
+      if (p.thinkVis.x > .6 && T > p.nextAbsorb) spawnAbsorb();
       // random boosts / spins only when calm; a queued celebration goes first
       if (act.phase === 'idle' && on && p.celebrateQueued) { startAction(true); p.celebrateQueued = 0; }
       if (T > p.nextAction && act.phase === 'idle') {
@@ -231,6 +259,7 @@
       spring(p.squash, breath + sExtra + sVel, 230, 7.5, dt);
       spring(p.zoom, 1 + .1 * waitK - .15 * offK, 120, 14, dt);
       updateFx(dt, heat, sleepK);
+      updateAbsorb(dt);
 
       // body turn (spin) with weight, then unwrap the full turn once it has settled
       spring(p.spinB, spinTarget(), 75, 12, dt);
@@ -326,18 +355,91 @@
         }
       }
     }
-    // "thoughts": small lights orbiting the head, one per thinking agent (max 5)
-    function drawThoughts(cx, cy, front) {
-      const vis = p.thinkVis.x;
+    // ---------- thinking rings: broken, multicoloured orbits made of light (one per thinking agent, max 4) ----------
+    // incl: tilt towards the viewer (ellipse flatness), node: angle on screen, rad: size in R, flow: how fast the
+    // pattern of gaps runs along the ring, h0..h1: hue range along the ring
+    const RINGS = [
+      { incl: 1.25, node: .45, rad: 1.3, flow: 1.1, h0: 185, h1: 265, ph: 0 },
+      { incl: 1.2, node: -.6, rad: 1.36, flow: -.85, h0: 320, h1: 400, ph: 2.1 },
+      { incl: 1.3, node: 1.45, rad: 1.24, flow: 1.35, h0: 205, h1: 325, ph: 4.2 },
+      { incl: 1.15, node: -1.25, rad: 1.33, flow: .75, h0: 40, h1: 160, ph: 1.3 },
+    ];
+    const RING_N = 110;
+    function ringCount() { return Math.min(4, Math.max(1, p.mood.thinkCount || 1)); }
+    function ringPoint(rg, a) {                       // point of a ring in units of its radius; z > 0 = in front
+      const t = p.T;
+      const node = rg.node + .18 * Math.sin(t * .17 + rg.ph), incl = rg.incl + .06 * Math.sin(t * .23 + rg.ph * 1.7);
+      const x = Math.cos(a), y0 = Math.sin(a), y = y0 * Math.cos(incl);
+      return { x: x * Math.cos(node) - y * Math.sin(node), y: x * Math.sin(node) + y * Math.cos(node), z: y0 * Math.sin(incl) };
+    }
+    function ringHue(rg, a) { return rg.h0 + (rg.h1 - rg.h0) * (.5 + .5 * Math.sin(a + p.T * .4 + rg.ph)); }
+    function drawRings(cx, cy, front) {
+      const vis = clamp(p.thinkVis.x, 0, 1);
       if (vis < .02) return;
-      const n = Math.max(1, Math.min(5, p.mood.thinkCount || 1));
-      for (let i = 0; i < n; i++) {
-        const a = p.T * 1.15 + i * TAU / n;
-        const z = Math.sin(a);
-        if ((z >= 0) !== front) continue;
-        const x = cx + Math.cos(a) * R * 1.3, y = cy - R * .62 + z * R * .22;
-        const s = (4 + 2 * z) * (.6 + .4 * vis), al = vis * (.55 + .35 * z);
-        softEllipse(x, y, s * 3.2, s * 3.2, 0, [[0, `rgba(150,215,255,${.85 * al})`], [.25, `rgba(130,200,255,${.4 * al})`], [1, 'rgba(130,200,255,0)']]);
+      const n = ringCount(), t = p.T;
+      ctx.save(); ctx.lineCap = 'round';
+      for (let r = 0; r < n; r++) {
+        const rg = RINGS[r], rad = R * rg.rad * (.78 + .22 * vis);   // rings grow out of / shrink into the head
+        let prev = ringPoint(rg, 0);
+        for (let k = 0; k < RING_N; k++) {
+          const a1 = (k + 1) / RING_N * TAU, am = (k + .5) / RING_N * TAU;
+          const q = ringPoint(rg, a1);
+          const zm = (prev.z + q.z) / 2;
+          if ((zm >= 0) === front) {
+            const fa = am - t * rg.flow;                  // the gap pattern travels along the ring
+            const d = Math.sin(3 * fa + rg.ph) + .6 * Math.sin(7 * fa - t * .9 + rg.ph * 2) + .35 * Math.sin(13 * fa + t * 1.7);
+            if (d > -.75) {                               // ~80 % of the ring is drawn, the rest are gaps
+              const hue = ringHue(rg, am), depth = .55 + .45 * zm, al = vis * depth;
+              const x0 = cx + prev.x * rad, y0 = cy + prev.y * rad, x1 = cx + q.x * rad, y1 = cy + q.y * rad;
+              if (d > -.25) {                             // a solid stretch of line, with a soft glow
+                ctx.strokeStyle = `hsla(${hue},95%,66%,${.16 * al})`; ctx.lineWidth = 9 * depth;
+                ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
+                ctx.strokeStyle = `hsla(${hue},100%,70%,${.92 * al})`; ctx.lineWidth = 3.3 * depth;
+                ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
+              } else {                                    // ... that breaks up into particles
+                const sz = (1.1 + 3.4 * (d + .75) * 2) * depth;
+                ctx.fillStyle = `hsla(${hue},100%,74%,${.85 * al})`;
+                ctx.beginPath(); ctx.arc((x0 + x1) / 2, (y0 + y1) / 2, sz, 0, TAU); ctx.fill();
+              }
+            }
+          }
+          prev = q;
+        }
+      }
+      ctx.restore();
+    }
+    // particles leave the front of a ring and sink into the head
+    function spawnAbsorb() {
+      const n = ringCount();
+      for (let tries = 0; tries < 5; tries++) {
+        const r = Math.floor(Math.random() * n), rg = RINGS[r], a = rand(0, TAU), q = ringPoint(rg, a);
+        if (q.z < .2) continue;
+        const sx = q.x * rg.rad, sy = q.y * rg.rad, len = Math.hypot(sx, sy) || 1;
+        const k = Math.min(.9, len * .55) / len;
+        p.absorb.push({ sx, sy, tx: sx * k, ty: sy * k, hue: ringHue(rg, a), t: 0, life: rand(.6, .9), bend: rand(-.15, .15) });
+        break;
+      }
+      p.nextAbsorb = p.T + rand(.25, .6) / n;
+    }
+    function updateAbsorb(dt) {
+      for (const f of p.absorb) {
+        f.t += dt;
+        if (f.t >= f.life && !f.done) { f.done = true; p.flashes.push({ x: f.tx, y: f.ty, hue: f.hue, t: 0 }); }
+      }
+      p.absorb = p.absorb.filter(f => !f.done);
+      for (const f of p.flashes) f.t += dt;
+      p.flashes = p.flashes.filter(f => f.t < .4);
+    }
+    function drawAbsorb(cx, cy) {
+      for (const f of p.absorb) {
+        const k = easeIn(clamp(f.t / f.life, 0, 1)), b = Math.sin(Math.PI * k) * f.bend;
+        const x = f.sx + (f.tx - f.sx) * k - (f.ty - f.sy) * b, y = f.sy + (f.ty - f.sy) * k + (f.tx - f.sx) * b;
+        const s = 3.4 * (1 - .55 * k);
+        softEllipse(cx + x * R, cy + y * R, s * 2.6, s * 2.6, 0, [[0, `hsla(${f.hue},100%,80%,${.95 * (1 - .3 * k)})`], [.35, `hsla(${f.hue},100%,70%,${.4 * (1 - .3 * k)})`], [1, `hsla(${f.hue},100%,70%,0)`]]);
+      }
+      for (const f of p.flashes) {                    // a soft spark where a particle sank in
+        const a = 1 - f.t / .4;
+        softEllipse(cx + f.x * R, cy + f.y * R, R * .14, R * .14, 0, [[0, `hsla(${f.hue},100%,75%,${.32 * a})`], [1, `hsla(${f.hue},100%,75%,0)`]]);
       }
     }
 
@@ -373,6 +475,15 @@
       for (const m of motes) {
         m.y -= (2.5 + m.z * 9) * dt;
         m.x += (m.dx + Math.sin(p.T * .3 + m.ph) * 2) * dt * (.4 + m.z);
+        const tv = p.thinkVis.x;
+        if (tv > .02) {                               // thinking: motes near the head get pulled into a slow swirl
+          const dx = m.x - p.x, dy = m.y - p.y, d = Math.hypot(dx, dy);
+          if (d > 30 && d < 430) {
+            const f = tv * (1 - d / 430) * (.4 + m.z);
+            m.x += (-dy / d * 55 - dx / d * 9) * f * dt;
+            m.y += (dx / d * 55 - dy / d * 9) * f * dt;
+          }
+        }
         if (m.y < -20) { m.y = H + 20; m.x = rand(0, W); }
         if (m.x < -20) m.x = W + 20; else if (m.x > W + 20) m.x = -20;
       }
@@ -431,7 +542,7 @@
       const s = p.squash.x;
       const cx = p.x, cy = p.y;
       // lean into the movement; during a spin also bank into the turn (and back on the overshoot)
-      const lean = p.headX.x * .035 + clamp(p.velX * .006, -.08, .08) + clamp(p.spinB.v * .008, -.14, .14);
+      const lean = p.headX.x * .035 + clamp(p.velX * .006, -.08, .08) + clamp(p.spinB.v * .008, -.14, .14) + p.tilt.x;
       const smear = clamp(Math.abs(p.spinB.v) * .004, 0, .07);   // a fast turn stretches the body sideways
 
       // levitation glow under the pet: tighter and brighter when it dips, wider and fainter when it rises
@@ -451,17 +562,25 @@
       const aa = (.11 + waitK * .1 * pulse + heat * .05) * (1 - .5 * sleepK);
       softEllipse(cx, cy + R * ch.aura.dy, R * ch.aura.r, R * ch.aura.r, 0, [[0, `rgba(${ar},${ag},${ab},${aa})`], [.55, `rgba(${ar},${ag},${ab},${aa * .36})`], [1, `rgba(${ar},${ag},${ab},0)`]]);
 
-      drawThoughts(cx, cy, false);                    // thoughts passing behind the head
+      // thinking: the space around the head lights up softly
+      const tv = clamp(p.thinkVis.x, 0, 1);
+      if (tv > .02) {
+        const pl = .75 + .25 * Math.sin(p.T * 1.4);
+        softEllipse(cx, cy, R * 1.95, R * 1.95, 0, [[0, 'rgba(150,140,255,0)'], [.42, `rgba(150,140,255,${.09 * tv * pl})`], [.62, `rgba(120,190,255,${.06 * tv})`], [1, 'rgba(120,190,255,0)']]);
+      }
+      drawRings(cx, cy, false);                       // back halves of the rings, behind the head
       ch.draw({
         ctx, p, R, cx, cy, s, sx, sy, heat,
         yaw: p.lookX.x * .5 + p.spinB.x, pitch: p.lookY.x * .36,           // where the face points
         eyes: p.eyes.map(e => ({ yaw: e.yaw.x, dy: e.dy.x })),             // each eye, with its own lag (left, right)
         hyaw: p.headX.x * .5 + p.spinB.x, hpitch: p.headY.x * .36,         // rest of the face (muzzle, ears)
         closure: Math.max(blinkClosure(), sleepK, offK, crashK * .75),
+        squint: clamp(p.squint.x, 0, .6),               // flat upper lid: concentration
         softEllipse, proj, whiteFur, bodyShading,
       });
       drawFx(cx, cy, R * sx, R * sy, 'sweat');
-      drawThoughts(cx, cy, true);                     // ... and in front of it
+      drawRings(cx, cy, true);                        // ... front halves over it
+      drawAbsorb(cx, cy);
       ctx.restore();
 
       drawFx(cx, cy, 0, 0, 'z');

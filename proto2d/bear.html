@@ -172,7 +172,7 @@ CyberPet.start({
     let lidTarget = LID_REST;
     if (p.act.phase === 'antic') lidTarget = .04;                          // eyes open wide before the boost
     if (p.act.phase === 'boost' && p.lift.v < -60) lidTarget = .1;
-    lidTarget = clamp(lidTarget + p.lookY.x * .13, 0, .5);                 // lower when looking down
+    lidTarget = clamp(lidTarget + p.lookY.x * .13 + p.squint.x * .7, 0, .6);  // lower when looking down / concentrating
     spring(lid, lidTarget, 140, 20, dt);
     for (const e of ears) spring(e, 0, 170, 7, dt);
   },
