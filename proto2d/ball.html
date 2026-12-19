@@ -11,6 +11,8 @@
 "use strict";
 // Character: white jelly ball with capsule eyes. Only the look lives here; behaviour is in engine.js.
 const { TAU } = CyberPet.util;
+// tiny sparkles inside each eye: [x, y] in eye half-sizes, radius in half-widths, peak opacity
+const SPARKLES = [[-.25, -.52, .26, .75], [.22, -.28, .14, .5], [-.08, .3, .11, .35]];
 
 CyberPet.start({
   R: 150, CY: 292,
@@ -42,10 +44,14 @@ CyberPet.start({
       eg.addColorStop(0, '#2b3150'); eg.addColorStop(.6, '#141729'); eg.addColorStop(1, '#0a0c18');
       ctx.fillStyle = eg; ctx.fill();
       if (open > .3) {
-        ctx.clip();                                   // no sharp highlights, only soft cool glows
-        // diffuse highlight in the upper part: soft edges, ~30 % peak opacity, cool blue
-        softEllipse(-Math.sin(yaw) * 2, oy - eh * .5, ew * .8, eh * .34, 0,
-          [[0, 'rgba(175,200,255,.3)'], [.5, 'rgba(175,200,255,.14)'], [1, 'rgba(175,200,255,0)']]);
+        ctx.clip();
+        // a few tiny soft sparkles instead of a big highlight; they twinkle very slowly
+        const shift = -Math.sin(yaw) * 2.5;
+        for (const [k, [x, y, r, a]] of SPARKLES.entries()) {
+          const tw = .75 + .25 * Math.sin(g.p.T * (1.1 + k * .37) + k * 2.1 + side);
+          softEllipse(shift + ew * x, oy + eh * y, ew * r, ew * r, 0,
+            [[0, `rgba(235,242,255,${a * tw})`], [.45, `rgba(220,232,255,${a * tw * .45})`], [1, 'rgba(220,232,255,0)']]);
+        }
         softEllipse(0, oy + eh * .82, ew * .75, eh * .16, 0, [[0, 'rgba(120,150,255,.28)'], [1, 'rgba(120,150,255,0)']]);
       }
       ctx.restore();
