@@ -51,8 +51,9 @@
       <div class="row"><span>Нагрузка: <b id="loadv"></b></span></div>
       <input type="range" id="load" min="0" max="100" step="1">
       <div class="row" style="margin-top:10px">
-        <button data-load="5">5%</button><button data-load="50">50%</button><button data-load="85">85%</button><button data-load="100">100%</button>
+        <button data-load="5">5%</button><button data-load="50">50%</button><button data-load="75">75%</button><button data-load="100">100%</button>
       </div>
+      <label class="row"><input type="checkbox" id="heatFast"> Ускорить таймеры нагрева ×10 (для проверки)</label>
       <div class="row">
         <span style="color:#8a91a8">Питание:</span>
         <button data-power="on">Работает</button><button data-power="sleep">Сон</button>
@@ -111,6 +112,7 @@ function render() {
   document.getElementById('loadv').textContent = state.load + '%';
   document.querySelectorAll('[data-power]').forEach(b => b.classList.toggle('on', b.dataset.power === state.power));
   document.getElementById('telemetry').checked = state.telemetry;
+  document.getElementById('heatFast').checked = !!state.heatFast;
 }
 
 const presets = document.getElementById('presets');
@@ -123,6 +125,7 @@ document.getElementById('load').oninput = e => { state.load = +e.target.value; s
 document.querySelectorAll('[data-load]').forEach(b => b.onclick = () => { state.load = +b.dataset.load; send(); });
 document.querySelectorAll('[data-power]').forEach(b => b.onclick = () => { state.power = b.dataset.power; send(); });
 document.getElementById('telemetry').onchange = e => { state.telemetry = e.target.checked; send(); };
+document.getElementById('heatFast').onchange = e => { state.heatFast = e.target.checked; send(); };
 
 const SCEN = {
   think3() { state.agents = []; addAgent('ChatGPT'); addAgent('Claude'); addAgent('Gemini'); state.power = 'on'; },
@@ -143,7 +146,8 @@ async function readout() {
     document.getElementById('readout').innerHTML =
       `<span>Внимание</span><b>${ATT[d.attention] || d.attention}</b>` +
       `<span>Думающих</span><b>${d.thinkCount}</b>` +
-      `<span>Нагрев</span><b>${Math.round(d.heatRaw)}% → жар ${Math.round(d.heat * 100)}%</b>` +
+      `<span>Нагрузка (сглаж.)</span><b>${Math.round(d.heatRaw)}%</b>` +
+      `<span>Свечение</span><b>ступень ${d.heatLevel ?? '?'}${d.heatWhy ? ` · ${d.heatWhy}` : ''}</b>` +
       `<span>Питание</span><b>${PWR[d.power] || d.power}</b>` +
       `<span>Ждут праздника</span><b>${d.pendingDone}${d.pendingDone && d.cooldownLeft > 0 ? ` (пауза ещё ${Math.ceil(d.cooldownLeft)} с)` : ''}</b>`;
     document.getElementById('log').textContent = (d.log || []).join('\n');

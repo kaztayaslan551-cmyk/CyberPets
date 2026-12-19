@@ -109,11 +109,12 @@
   let last = performance.now() / 1000;
   setInterval(() => {
     const now = performance.now() / 1000, dt = now - last; last = now;
+    brain.cfg.heatSpeed = raw.heatFast ? 10 : 1;
     out = brain.update(raw, now, dt);
     pet.setMood({ attention: out.attention, thinkCount: out.thinkCount, heat: out.heat, power: out.power });
     for (const ev of out.events) {
       pet.trigger(ev);
-      log.unshift(`${new Date().toLocaleTimeString()}  ${ev.type}${ev.count ? ' ×' + ev.count : ''}${ev.to ? ' → ' + ev.to : ''}`);
+      log.unshift(`${new Date().toLocaleTimeString()}  ${ev.type}${ev.count ? ' ×' + ev.count : ''}${ev.type === 'heatLevel' ? ` ${ev.from} → ${ev.to}` : ev.to ? ' → ' + ev.to : ''}`);
     }
     log.length = Math.min(log.length, 12);
   }, 50);
@@ -124,7 +125,7 @@
   }
   async function report() {
     if (!out) return;
-    const body = JSON.stringify({ attention: out.attention, thinkCount: out.thinkCount, heat: out.heat, heatRaw: out.heatRaw,
+    const body = JSON.stringify({ attention: out.attention, thinkCount: out.thinkCount, heat: out.heat, heatRaw: out.heatRaw, heatLevel: out.heatLevel, heatWhy: out.heatWhy,
       power: out.power, pendingDone: out.pendingDone, cooldownLeft: out.cooldownLeft, panel: out.panel, log });
     try { await fetch('/api/display', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body }); } catch (e) { }
   }

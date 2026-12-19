@@ -159,13 +159,40 @@
       return dir * (-.3 + (TAU + .3) * easeIn(clamp((t - SPIN_WIND) / SPIN_DRIVE, 0, 1)));
     }
 
+    // "What's happening to me?": one glance down and a bit aside, a small head turn, a second glance down to the
+    // other side, then back. Sometimes only the one side. Normal eye shape (no squint), the head tilts with it.
+    function startSelfLook(T) {
+      p.selfLookDone = true;
+      const s = Math.random() < .5 ? -1 : 1, both = Math.random() < .68;
+      const steps = [{ at: .25, x: s * rand(.26, .38), y: rand(.56, .68), tilt: s * .06 }];
+      if (both) steps.push({ at: rand(1.15, 1.35), x: -s * rand(.34, .46), y: rand(.46, .58), tilt: -s * .07, blink: Math.random() < .5 });
+      steps.push({ at: both ? rand(2.15, 2.4) : rand(1.5, 1.8), end: true });
+      p.selfLook = { t0: T, steps, i: 0, tilt: 0 };
+      if (!p.wasReading) startBlink('quick', true);   // out of a squint the usual blink-and-unsquint does it
+    }
+    function updateSelfLook(T) {
+      const sl = p.selfLook, st = sl.steps[sl.i];
+      if (!st || T - sl.t0 < st.at) return;
+      sl.i++;
+      if (st.end) {
+        p.selfLook = null; p.nextGaze = T + .05;
+        if (Math.random() < .6) startBlink('quick');
+        if (p.mood.attention === 'thinking') { p.readPhase = 'scan'; p.readUntil = T + rand(1.5, 3); p.readStep = 0; }
+        return;
+      }
+      if (st.blink) startBlink('quick', true);
+      p.gaze = { x: st.x, y: st.y }; p.nextGaze = T + 99; sl.tilt = st.tilt;
+    }
+
     function update(dt) {
       p.T += dt;
       const T = p.T, act = p.act;
 
-      if (T > p.nextGaze && act.phase === 'idle') pickGaze(false);
+      if (p.selfLook) updateSelfLook(T);              // load: "what's happening to me?" glance
+      else if (T > p.nextGaze && act.phase === 'idle') pickGaze(false);
       if (T > p.nextMicro) {
-        if (p.concK.x > .5 && p.readPhase === 'ponder') {   // making sense of it: the gaze is fixed
+        if (p.selfLook) { p.micro = { x: 0, y: 0 }; p.nextMicro = T + .3; }
+        else if (p.concK.x > .5 && p.readPhase === 'ponder') {   // making sense of it: the gaze is fixed
           p.micro = { x: 0, y: 0 }; p.nextMicro = T + .5;
         } else if (p.concK.x > .5) {                  // "reading": small steps along a line, then back to its start
           p.readStep++;
@@ -185,13 +212,14 @@
         startBlink(p.concK.x > .5 ? (r < .8 ? 'slow' : 'quick') : r < .72 ? 'quick' : r < .88 ? 'double' : 'sleepy');
       }
       // thinking: concentration and its small variations every 20-40 s (look to the other side / tilt / "hmm")
-      const thinking = on && m.attention === 'thinking';
-      if (thinking && !p.wasThinking) {
+      const thinkingMood = on && m.attention === 'thinking';
+      const thinking = thinkingMood && !p.selfLook;   // the reading acting pauses during the self-look
+      if (thinkingMood && !p.wasThinking) {
         p.thinkSide = Math.random() < .5 ? -1 : 1; p.nextGaze = T; p.nextThinkVar = T + rand(12, 22);
         p.readPhase = 'read'; p.readUntil = T + rand(2.5, 6.5); p.segLeft = pick(PONDER_EVERY);
         p.readSlow = false; p.nextBurst = T + rand(.8, 2.5);
       }
-      p.wasThinking = thinking;
+      p.wasThinking = thinkingMood;
       // Reading comes in segments: 'read' (with a squint) and 'scan' (normal eyes), in a loose random order and with
       // random lengths. Every 1-3 segments (random) a short 'ponder': the gaze goes a little up and stays, the eyes
       // get a touch taller, the rings slow down; after ~2 s back to reading. Hard to predict on purpose.
@@ -229,7 +257,7 @@
         else { p.squash.v -= 1.9; p.hmmUntil = T + .9; }
         p.nextThinkVar = T + rand(20, 40);
       }
-      spring(p.concK, thinking ? 1 : 0, 14, 7, dt);
+      spring(p.concK, thinkingMood ? 1 : 0, 14, 7, dt);
       // out of the squint always through a blink: the eyes change shape while the lids are closed
       const reading = thinking && p.readPhase === 'read' && T > p.turnUntil;
       if (p.wasReading && !reading) {
@@ -243,7 +271,10 @@
       const pondering = thinking && p.readPhase === 'ponder';
       spring(p.wide, pondering ? 1 : 0, 30, 9, dt);                 // pondering: eyes a touch taller
       spring(p.ringSlow, pondering ? .3 : 1, 4, 4, dt);            // ... and the rings slow down
-      spring(p.tilt, thinking && T < p.tiltUntil ? p.tiltDir * .11 : 0, 18, 6.5, dt);
+      spring(p.tilt, p.selfLook ? p.selfLook.tilt : thinking && T < p.tiltUntil ? p.tiltDir * .11 : 0, 18, 6.5, dt);
+      // load: the moment the glow becomes full, once, a short look down at itself
+      if (!(on && m.heat >= .99)) p.selfLookDone = false;
+      else if (!p.selfLookDone && !p.selfLook && p.heatK.x > .97 && act.phase === 'idle' && !p.spin.on) startSelfLook(T);
       if (p.thinkVis.x > .6 && T > p.nextAbsorb) spawnAbsorb();
       // random boosts / spins only when calm; a queued celebration goes first
       if (act.phase === 'idle' && on && p.celebrateQueued) { startAction(true); p.celebrateQueued = 0; }
@@ -257,7 +288,7 @@
       spring(p.sleepK, m.power === 'sleep' ? 1 : 0, 6, 5, dt);
       spring(p.offK, m.power === 'off' ? 1 : 0, 8, 6, dt);
       spring(p.crashK, m.power === 'crash' ? 1 : 0, 30, 10, dt);
-      spring(p.heatK, m.heat, 6, 5, dt);
+      spring(p.heatK, m.heat, 1.2, 2.2, dt);         // the glow builds up / fades over ~6 s
       const heat = clamp(p.heatK.x, 0, 1), sleepK = clamp(p.sleepK.x, 0, 1), offK = clamp(p.offK.x, 0, 1), waitK = clamp(p.waitK.x, 0, 1);
 
       // waiting: knock-knock towards the viewer
@@ -528,7 +559,7 @@
     }
     function updateHud(dt) {
       const burst = p.T < p.burstUntil;
-      let active = p.concK.x > .5 && p.readPhase !== 'ponder';
+      let active = p.concK.x > .5 && p.readPhase !== 'ponder' && !p.selfLook;
       if (p.thinkSide !== hud.side) { if (!hud.chars.length) hud.side = p.thinkSide; else active = false; }   // out, then switch
       if (active && !hud.active) {                    // bursts in from the entry end and slows down
         for (let s = -.05; s > -2.2; s -= HUD.space) hudSpawn(s);
