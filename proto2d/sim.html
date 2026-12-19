@@ -120,8 +120,13 @@
   }, 50);
 
   // ---------- server sync ----------
+  let lastCmd;
   async function poll() {
     try { raw = await (await fetch('/api/state')).json(); } catch (e) { /* server not up yet */ }
+    // one-shot commands from the control panel (play an animation now); ignore the one already there at start
+    const c = raw.cmd;
+    if (c && lastCmd !== undefined && c.n !== lastCmd) { pet.trigger({ type: c.type }); log.unshift(`${new Date().toLocaleTimeString()}  ${c.type} (вручную)`); }
+    lastCmd = c ? c.n : null;
   }
   async function report() {
     if (!out) return;

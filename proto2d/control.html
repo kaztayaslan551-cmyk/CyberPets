@@ -53,6 +53,7 @@
       <div class="row" style="margin-top:10px">
         <button data-load="5">5%</button><button data-load="50">50%</button><button data-load="75">75%</button><button data-load="100">100%</button>
       </div>
+      <div class="row"><button id="selfLook">Взгляд на себя («что со мной?»)</button></div>
       <label class="row"><input type="checkbox" id="heatFast"> Ускорить таймеры нагрева ×10 (для проверки)</label>
       <div class="row">
         <span style="color:#8a91a8">Питание:</span>
@@ -125,6 +126,8 @@ document.getElementById('load').oninput = e => { state.load = +e.target.value; s
 document.querySelectorAll('[data-load]').forEach(b => b.onclick = () => { state.load = +b.dataset.load; send(); });
 document.querySelectorAll('[data-power]').forEach(b => b.onclick = () => { state.power = b.dataset.power; send(); });
 document.getElementById('telemetry').onchange = e => { state.telemetry = e.target.checked; send(); };
+// one-shot animation: a counter the screen watches, so it plays once per click
+document.getElementById('selfLook').onclick = () => { state.cmd = { type: 'selfLook', n: Date.now() }; send(); };
 document.getElementById('heatFast').onchange = e => { state.heatFast = e.target.checked; send(); };
 
 const SCEN = {
