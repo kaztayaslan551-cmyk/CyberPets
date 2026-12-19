@@ -541,77 +541,68 @@
         }
       }
     }
-    // ---------- reading HUD: a quarter of an orbit right in front of the eyes, made of green binary ----------
-    // Like a floating screen: two rows of 0/1 run along a short curved strip just above eye level, centred where he
-    // looks, drawn over everything. The digits flip actively and flow from the pet's left to its right (screen right
-    // to left), as if he reads them. Pondering: the stream speeds off past the right end and is gone. Reading again:
-    // it bursts back in from the left end (screen right) and slows down to the reading pace.
-    const HUD_SPACE = .085;                           // gap between characters, in arc units (-1..1 = the quarter)
-    const hud = { chars: [], v: S(-.35), active: false };
+    // ---------- reading HUD: a quarter of an orbit of green binary, floating in the air below the face ----------
+    // The orbit circles the head low (seen a little from above): its front passes under the face, its sides rise.
+    // Only a quarter is used — from the front centre to the side he is reading on — with crisp cut ends.
+    // Two rows of 0/1 hang right in the air (no panel), flip actively and flow from the pet's left to its right
+    // (screen right to left). Pondering: the stream runs off past the far end and is gone. Reading again: it
+    // bursts in from the other end and slows down to the reading pace. Changing sides: out, then in on the other side.
+    const HUD = { ra: 1.5, yc: .24, b: .44, span: 80 * Math.PI / 180, space: .045 };   // in R; span = visible arc
+    const hud = { chars: [], v: S(.2), active: false, side: 1 };
     function hudSpawn(s) {
-      for (const row of [-1, 1]) hud.chars.push({ s: s + rand(-.012, .012), row, ch: Math.random() < .5 ? '0' : '1', tw: rand(0, TAU) });
+      for (const row of [-1, 1]) hud.chars.push({ s: s + rand(-.006, .006), row, ch: Math.random() < .5 ? '0' : '1', tw: rand(0, TAU) });
     }
     function updateHud(dt) {
-      const active = p.concK.x > .5 && p.readPhase !== 'ponder', burst = p.T < p.burstUntil;
-      if (active && !hud.active) {                    // bursts in from the screen-right end and slows down
-        for (let s = 1.05; s < 3.2; s += HUD_SPACE) hudSpawn(s);
-        hud.v.x = -3.4;
+      const burst = p.T < p.burstUntil;
+      let active = p.concK.x > .5 && p.readPhase !== 'ponder';
+      if (p.thinkSide !== hud.side) { if (!hud.chars.length) hud.side = p.thinkSide; else active = false; }   // out, then switch
+      if (active && !hud.active) {                    // bursts in from the entry end and slows down
+        for (let s = -.05; s > -2.2; s -= HUD.space) hudSpawn(s);
+        hud.v.x = 2.2;
       }
       hud.active = active;
-      spring(hud.v, active ? (burst ? -.95 : -.38) : -3.2, active ? 6 : 10, active ? 4.6 : 5, dt);
+      spring(hud.v, active ? (burst ? .5 : .2) : 1.9, active ? 6 : 10, active ? 4.6 : 5, dt);
       for (const c of hud.chars) c.s += hud.v.x * dt;
       if (active) {                                   // keep the strip full while reading
-        let maxS = -9; for (const c of hud.chars) if (c.s > maxS) maxS = c.s;
-        for (let s = maxS + HUD_SPACE; s < 1.14; s += HUD_SPACE) hudSpawn(s);
+        let minS = 9; for (const c of hud.chars) if (c.s < minS) minS = c.s;
+        for (let s = minS - HUD.space; s > -.06; s -= HUD.space) hudSpawn(s);
       }
-      hud.chars = hud.chars.filter(c => c.s > -1.15);
+      hud.chars = hud.chars.filter(c => c.s < 1.06);
       const flip = (burst ? 16 : 7) * dt * .5;        // actively flipping digits
       for (const c of hud.chars) if (Math.random() < flip) c.ch = c.ch === '0' ? '1' : '0';
     }
     function drawHud(cx, cy) {
       if (!hud.chars.length) return;
-      const Ra = R * 1.12, bow = R * .3;              // strip radius and how much its ends curve up (ring seen from above)
-      const yawC = p.lookX.x * .5 + p.spinB.x, pitch = p.lookY.x * .36;
-      const yC = Math.sin(pitch) * R * .95 - R * .06;   // just above eye level, following the gaze
-      const vis = clamp(p.concK.x, 0, 1);
-      // the "glass": a translucent dark-green band with thin glowing edges, fading out at both ends.
-      // It fades in/out with how full the strip is, so it leaves and arrives together with the digits.
-      let fill = 0; for (const c of hud.chars) if (Math.abs(c.s) < 1) fill++;
-      const glass = vis * clamp(fill / (2 * 2 / HUD_SPACE), 0, 1);
-      if (glass > .02) {
-        const pt = s => { const th = s * Math.PI / 4 + yawC, Z = Math.cos(th);
-          return { x: cx + Math.sin(th) * Ra, y: cy + yC - (1 - Z) * bow, z: Z }; };
-        ctx.save(); ctx.lineCap = 'round';
-        const M = 36;
-        for (let k = 0; k < M; k++) {
-          const s0 = -1.12 + 2.24 * k / M, s1 = s0 + 2.24 / M, q0 = pt(s0), q1 = pt(s1);
-          const e = clamp((1.12 - Math.abs((s0 + s1) / 2)) / .4, 0, 1) * glass, d = .72 + .28 * q0.z;
-          ctx.strokeStyle = `rgba(4,26,16,${.42 * e})`; ctx.lineWidth = R * .155 * d;
-          ctx.beginPath(); ctx.moveTo(q0.x, q0.y); ctx.lineTo(q1.x, q1.y); ctx.stroke();
-          ctx.strokeStyle = `rgba(110,255,160,${.32 * e})`; ctx.lineWidth = 1.2;
-          for (const off of [-1, 1]) {
-            ctx.beginPath(); ctx.moveTo(q0.x, q0.y + off * R * .078 * d); ctx.lineTo(q1.x, q1.y + off * R * .078 * d); ctx.stroke();
-          }
-        }
-        ctx.restore();
-      }
+      const ra = R * HUD.ra, b = R * HUD.b, oy = cy + R * HUD.yc;
+      // s = 0 at the entry end, 1 at the exit end; the angle runs from the pet's left to its right
+      const th0 = hud.side < 0 ? 5 * Math.PI / 180 : 75 * Math.PI / 180;
+      const th = s => th0 - HUD.span * s;
       ctx.save();
+      // crisp ends: clip to the wedge between the two end angles (glyphs are cut, not faded)
+      const far = R * 4, A = th(0), B = th(1);
+      ctx.beginPath(); ctx.moveTo(cx, oy);
+      for (let k = 0; k <= 8; k++) { const a = A + (B - A) * k / 8; ctx.lineTo(cx + Math.sin(a) * far, oy + Math.cos(a) * far * (b / ra)); }
+      ctx.closePath(); ctx.clip();
       ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.font = `700 ${Math.round(R * .075)}px ui-monospace, Consolas, monospace`;
-      ctx.shadowColor = 'rgba(70,255,140,.85)'; ctx.shadowBlur = 8;
+      ctx.font = `700 ${Math.round(R * .078)}px ui-monospace, Consolas, monospace`;
+      const rx = R * 1.02, ry = R * 1.02;             // roughly the body, to darken the digits over it
       for (const c of hud.chars) {
-        if (Math.abs(c.s) > 1.12) continue;
-        const th = c.s * Math.PI / 4 + yawC, X = Math.sin(th), Z = Math.cos(th);
-        if (Z < .05) continue;
+        if (c.s < -.04 || c.s > 1.04) continue;
+        const a = th(c.s), X = Math.sin(a), Z = Math.cos(a);
         const depth = .72 + .28 * Z;
-        const x = cx + X * Ra, y = cy + yC - (1 - Z) * bow + c.row * R * .048 * depth;
-        const edge = clamp((1.12 - Math.abs(c.s)) / .32, 0, 1);       // fades out at both ends of the quarter
+        const x = cx + X * ra, y = oy + Z * b + c.row * R * .05 * depth;
         const tw = .5 + .5 * Math.sin(p.T * 7 + c.tw);
-        const a = edge * vis * (.62 + .38 * tw);
+        const overBody = ((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2 < 1;
         ctx.save();
-        ctx.translate(x, y); ctx.rotate(Math.atan2(-X * bow, Ra * Z));
-        ctx.scale(Math.max(.3, Z) * depth, depth);   // squeezed towards the ends: it wraps around the head
-        ctx.fillStyle = `hsla(${136 + 14 * tw},95%,${58 + 22 * tw}%,${a})`;
+        ctx.translate(x, y); ctx.rotate(Math.atan2(-b * X, ra * Z));
+        ctx.scale(Math.max(.32, Z) * depth, depth);   // squeezed towards the side: it wraps around the head
+        if (overBody) {                               // darker green over the white body, bright green in the air
+          ctx.shadowColor = 'rgba(40,200,110,.55)'; ctx.shadowBlur = 5;
+          ctx.fillStyle = `hsla(146,90%,${30 + 10 * tw}%,${.9})`;
+        } else {
+          ctx.shadowColor = 'rgba(70,255,140,.9)'; ctx.shadowBlur = 8;
+          ctx.fillStyle = `hsla(${136 + 12 * tw},95%,${56 + 22 * tw}%,${.7 + .3 * tw})`;
+        }
         ctx.fillText(c.ch, 0, 0);
         ctx.restore();
       }
