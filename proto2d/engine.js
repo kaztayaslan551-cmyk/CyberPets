@@ -323,6 +323,7 @@
       updateFx(dt, heat, sleepK);
       updateAbsorb(dt);
       updateRings(dt);
+      updateData(dt);
 
       // body turn (spin) with weight, then unwrap the full turn once it has settled
       spring(p.spinB, spinTarget(), 75, 12, dt);
@@ -540,6 +541,52 @@
         }
       }
     }
+    // ---------- binary stream: what he is reading, floating in the air where he looks ----------
+    // A small cloud of 0/1 (no hard frame: the edges fade out). The digits keep flipping; the line in the middle is
+    // the one being read: a bright cursor runs along it in step with the eye jumps, and when the eyes return to the
+    // start of a line the stream glides up by one row. Drawn in the background, so rings and pet pass in front.
+    const DATA_COLS = 11, DATA_ROWS = 9, DCW = 12.5, DCH = 16.5;
+    const dataRow = () => Array.from({ length: DATA_COLS }, () => (Math.random() < .5 ? '0' : '1'));
+    const data = { rows: Array.from({ length: DATA_ROWS }, dataRow), scroll: S(0), side: [S(), S()], line: 0 };
+    function updateData(dt) {
+      const think = p.concK.x > .5, reading = think && p.readPhase !== 'ponder';
+      data.side.forEach((s, i) => spring(s, think && p.thinkSide === (i ? 1 : -1) ? (reading ? 1 : .5) : 0, 10, 6, dt));
+      if (p.readLine !== data.line) {                 // line finished -> the stream moves up one row
+        data.line = p.readLine; data.rows.shift(); data.rows.push(dataRow()); data.scroll.x += 1;
+      }
+      spring(data.scroll, 0, 55, 13, dt);
+      const rate = (p.T < p.burstUntil ? 2.4 : reading ? .8 : .15) * dt;   // flips per digit per second
+      for (const row of data.rows) for (let c = 0; c < DATA_COLS; c++) if (Math.random() < rate) row[c] = row[c] === '0' ? '1' : '0';
+    }
+    function drawData() {
+      const cur = (DATA_ROWS - 1) / 2, reading = p.concK.x > .5 && p.readPhase !== 'ponder';
+      const col = 1.5 + p.readStep * 1.45;            // cursor position along the line follows the eye steps
+      for (let i = 0; i < 2; i++) {
+        const vis = clamp(data.side[i].x, 0, 1);
+        if (vis < .02) continue;
+        const side = i ? 1 : -1;
+        ctx.save();
+        ctx.translate(p.x + side * R * .98, p.y - R * 1.08); ctx.rotate(-side * .07);
+        ctx.font = `600 ${Math.round(DCH * .82)}px ui-monospace, Consolas, monospace`;
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        for (let r = 0; r < DATA_ROWS; r++) {
+          const y = (r - cur + data.scroll.x) * DCH, ny = y / (DCH * 3.6);
+          if (Math.abs(ny) > 1) continue;
+          const onLine = reading && Math.abs(y) < DCH * .5;
+          for (let c = 0; c < DATA_COLS; c++) {
+            const x = (c - (DATA_COLS - 1) / 2) * DCW, nx = x / (DCW * DATA_COLS * .5);
+            const edge = clamp(1 - (nx * nx * .85 + ny * ny), 0, 1);           // soft cloud edges, no rectangle
+            const hl = onLine ? clamp(1 - Math.abs(c - col) / 1.6, 0, 1) : 0;   // the reading cursor
+            const hue = 190 + 70 * (c / (DATA_COLS - 1));
+            if (hl > .2) softEllipse(x, y, DCW * 1.3, DCH * .85, 0, [[0, `hsla(${hue},100%,70%,${.3 * hl * vis})`], [1, `hsla(${hue},100%,70%,0)`]]);
+            ctx.fillStyle = `hsla(${hue},90%,${72 + 22 * hl}%,${((.42 + (onLine ? .18 : 0)) * edge + .6 * hl) * vis})`;
+            ctx.fillText(data.rows[r][c], x, y);
+          }
+        }
+        ctx.restore();
+      }
+    }
+
     // particles leave the front of a ring and sink into the head
     function spawnAbsorb() {
       const n = RINGS.length;
@@ -670,6 +717,7 @@
         softEllipse(x, y, n.r * 1.25, n.r, 0, [[0, `rgba(${r},${g},${b},${n.a})`], [.5, `rgba(${r},${g},${b},${n.a * .45})`], [1, `rgba(${r},${g},${b},0)`]]);
       }
       drawMotes(false);
+      drawData();                                     // binary stream in the air, behind rings and pet
 
       const s = p.squash.x;
       const cx = p.x, cy = p.y;
