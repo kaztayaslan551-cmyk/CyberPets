@@ -9,6 +9,7 @@ Close the pet screen with Alt+F4 (click it first). Stop everything with Ctrl+C h
 
 Usage:  python sim.py            (or double-click sim.bat)
         python sim.py --window   (pet screen in an ordinary window instead)
+        python sim.py --no-control   (do not open the control panel again)
 """
 import ctypes
 import subprocess
@@ -84,9 +85,11 @@ def main():
             print(f"No {PET_W}x{PET_H} monitor found {screens}: opening the pet screen in a window.")
         webbrowser.open(url)
 
-    time.sleep(.8)
-    webbrowser.open(f"{base}/control.html")
-    print("Control panel opened in the default browser. Ctrl+C to stop.")
+    if "--no-control" not in sys.argv:
+        time.sleep(.8)
+        webbrowser.open(f"{base}/control.html")
+        print("Control panel opened in the default browser.")
+    print("Ctrl+C to stop.")
     try:
         while True:
             time.sleep(1)

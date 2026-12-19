@@ -128,6 +128,15 @@
       power: out.power, pendingDone: out.pendingDone, cooldownLeft: out.cooldownLeft, panel: out.panel, log });
     try { await fetch('/api/display', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body }); } catch (e) { }
   }
+  // reload by itself when a .js/.html file changes, so edits show up on the 7" screen at once
+  let version = null;
+  setInterval(async () => {
+    try {
+      const v = (await (await fetch('/api/version')).json()).version;
+      if (version !== null && v !== version) location.reload();
+      version = v;
+    } catch (e) { }
+  }, 1500);
   setInterval(poll, 150);
   setInterval(report, 400);
   poll();

@@ -7,6 +7,7 @@ JSON "mailboxes" in memory:
                 -- the same shape the real PC agent will send to the device
   /api/display  what the pet decided to show (written by sim.html, read by
                 the control panel for the readout)
+  /api/version  newest edit time of the .js/.html files (sim.html reloads on change)
 
 Usage:  python server.py            (sim.py starts it for you)
 """
@@ -44,6 +45,9 @@ class Handler(SimpleHTTPRequestHandler):
 
     def do_GET(self):
         path = self.path.split("?")[0]
+        if path == "/api/version":  # newest edit time of the page files: the screen reloads itself on change
+            stamp = max(f.stat().st_mtime for f in ROOT.iterdir() if f.suffix in (".js", ".html"))
+            return self._json(200, {"version": stamp})
         if path in _boxes:
             with _lock:
                 return self._json(200, _boxes[path])

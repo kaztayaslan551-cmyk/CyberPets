@@ -6,7 +6,7 @@ const { TAU } = CyberPet.util;
 const SPARKLES = [[-.25, -.52, .26, .75], [.22, -.28, .14, .5], [-.08, .3, .11, .35]];
 
 window.BallPet = {
-  R: 150, CY: 292,
+  R: 185, CY: 298,                     // sized for the 7" screen (was 150)
 
   draw(g) {
     const { ctx, R, cx, cy, s, sx, sy, pitch, closure, softEllipse, proj } = g;
@@ -28,9 +28,10 @@ window.BallPet = {
       const yaw = eye.yaw;
       const p = proj(side * .3, 0, yaw, pitch, cx, cy, rx, ry);
       if (p.z <= 0 || p.fx < .03) continue;
-      const ew = 13 * p.fx;                           // half-width
-      const eh = 31 * p.fy * (1 + s * 1.3);           // half-height
-      const ery = Math.max(eh * open, 3);
+      const k = R / 150;                             // eye sizes were tuned at R = 150
+      const ew = 13 * k * p.fx;                       // half-width
+      const eh = 31 * k * p.fy * (1 + s * 1.3);       // half-height
+      const ery = Math.max(eh * open, 3 * k);
       const oy = -(eh - ery);                         // the lid comes down from the top, the bottom stays
       ctx.save();
       ctx.translate(p.x, p.y - oy + eye.dy);
