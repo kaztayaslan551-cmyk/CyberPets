@@ -16,3 +16,6 @@ desktop.ini
 .DS_Store
 .vscode/
 .idea/
+
+# Simulator: Edge kiosk profile
+proto2d/.kiosk-profile/

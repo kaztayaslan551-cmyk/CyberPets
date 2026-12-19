@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CyberPets — пульт симулятора</title>
+<style>
+  :root { color-scheme: dark; }
+  body { margin: 0; background: #0d0f16; color: #d6dbec; font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 1100px; margin: 0 auto; padding: 24px; display: grid; grid-template-columns: 1fr 340px; gap: 20px; }
+  h1 { font-size: 18px; margin: 0 0 4px; grid-column: 1 / -1; }
+  .hint { color: #8a91a8; grid-column: 1 / -1; margin: 0 0 4px; }
+  section { background: #151826; border: 1px solid #23283a; border-radius: 12px; padding: 16px; }
+  h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: #8a91a8; margin: 0 0 12px; }
+  button { background: #1d2133; color: #dfe3f2; border: 1px solid #2c3247; border-radius: 8px; padding: 6px 11px; font: inherit; cursor: pointer; }
+  button:hover { background: #262b40; }
+  button.on { background: #34407a; border-color: #5664a0; color: #fff; }
+  button.st-thinking.on { background: #1f4d6e; border-color: #3d8cc4; }
+  button.st-waiting.on { background: #6b4a16; border-color: #c48a3d; }
+  button.st-done.on { background: #1e5a36; border-color: #3dc47a; }
+  .agent { display: flex; align-items: center; gap: 8px; padding: 8px 0; border-top: 1px solid #1f2335; }
+  .agent:first-of-type { border-top: 0; }
+  .agent input { width: 140px; background: #0f1220; color: inherit; border: 1px solid #2c3247; border-radius: 6px; padding: 5px 8px; font: inherit; }
+  .agent .x { margin-left: auto; color: #8a91a8; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 10px; }
+  input[type=range] { width: 100%; }
+  .stack > * + * { margin-top: 16px; }
+  .kv { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; }
+  .kv b { font-weight: 600; color: #fff; }
+  pre { margin: 8px 0 0; color: #9aa2bb; font: 12px/1.5 ui-monospace, Consolas, monospace; white-space: pre-wrap; }
+  .scen button { display: block; width: 100%; text-align: left; margin-bottom: 6px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Пульт симулятора CyberPets</h1>
+  <p class="hint">Здесь задаются «сырые» данные с ПК: агенты, нагрузка, питание. Что показать, решает сам экран на 7" — как будет на устройстве.</p>
+
+  <div class="stack">
+    <section>
+      <h2>Агенты</h2>
+      <div id="agents"></div>
+      <div class="row" style="margin-top:12px">
+        <span style="color:#8a91a8">Добавить:</span>
+        <span id="presets"></span>
+      </div>
+    </section>
+
+    <section>
+      <h2>Компьютер</h2>
+      <div class="row"><span>Нагрузка: <b id="loadv"></b></span></div>
+      <input type="range" id="load" min="0" max="100" step="1">
+      <div class="row" style="margin-top:10px">
+        <button data-load="5">5%</button><button data-load="50">50%</button><button data-load="85">85%</button><button data-load="100">100%</button>
+      </div>
+      <div class="row">
+        <span style="color:#8a91a8">Питание:</span>
+        <button data-power="on">Работает</button><button data-power="sleep">Сон</button>
+        <button data-power="off">Выключен</button><button data-power="crash">Сбой</button>
+      </div>
+      <div class="row"><label><input type="checkbox" id="telemetry"> Показывать телеметрию справа</label></div>
+    </section>
+  </div>
+
+  <div class="stack">
+    <section class="scen">
+      <h2>Сценарии</h2>
+      <button data-scen="think3">Три агента думают</button>
+      <button data-scen="mixed">Один думает, второй ждёт, третий завершил</button>
+      <button data-scen="done3">Трое завершили одновременно (проверка спама)</button>
+      <button data-scen="hotthink">Перегрев + агент думает</button>
+      <button data-scen="clear">Сбросить всё</button>
+    </section>
+    <section>
+      <h2>Что показывает питомец</h2>
+      <div class="kv" id="readout">—</div>
+      <pre id="log"></pre>
+    </section>
+  </div>
+</main>
+<script>
+"use strict";
+const state = { agents: [], load: 5, power: 'on', telemetry: false };
+let nextId = 1;
+const PRESETS = ['ChatGPT', 'Claude', 'Gemini', 'DeepSeek', 'Perplexity'];
+const STATUSES = [['idle', 'Покой'], ['thinking', 'Думает'], ['waiting', 'Ждёт'], ['done', 'Завершил']];
+
+function send() { fetch('/api/state', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(state) }); render(); }
+function addAgent(name, status = 'thinking') { state.agents.push({ id: 'a' + nextId++, name, status }); }
+
+function render() {
+  const box = document.getElementById('agents');
+  box.innerHTML = '';
+  if (!state.agents.length) box.innerHTML = '<div style="color:#8a91a8">Агентов нет — добавьте ниже.</div>';
+  for (const a of state.agents) {
+    const row = document.createElement('div'); row.className = 'agent';
+    const inp = document.createElement('input'); inp.value = a.name;
+    inp.oninput = () => { a.name = inp.value || '?'; send(); };
+    row.appendChild(inp);
+    for (const [st, label] of STATUSES) {
+      const b = document.createElement('button'); b.textContent = label; b.className = 'st-' + st + (a.status === st ? ' on' : '');
+      b.onclick = () => { a.status = st; send(); };
+      row.appendChild(b);
+    }
+    const x = document.createElement('button'); x.textContent = '✕'; x.className = 'x'; x.title = 'Убрать агента';
+    x.onclick = () => { state.agents = state.agents.filter(o => o !== a); send(); };
+    row.appendChild(x);
+    box.appendChild(row);
+  }
+  document.getElementById('load').value = state.load;
+  document.getElementById('loadv').textContent = state.load + '%';
+  document.querySelectorAll('[data-power]').forEach(b => b.classList.toggle('on', b.dataset.power === state.power));
+  document.getElementById('telemetry').checked = state.telemetry;
+}
+
+const presets = document.getElementById('presets');
+for (const n of PRESETS) {
+  const b = document.createElement('button'); b.textContent = n; b.style.marginRight = '6px';
+  b.onclick = () => { addAgent(n); send(); };
+  presets.appendChild(b);
+}
+document.getElementById('load').oninput = e => { state.load = +e.target.value; send(); };
+document.querySelectorAll('[data-load]').forEach(b => b.onclick = () => { state.load = +b.dataset.load; send(); });
+document.querySelectorAll('[data-power]').forEach(b => b.onclick = () => { state.power = b.dataset.power; send(); });
+document.getElementById('telemetry').onchange = e => { state.telemetry = e.target.checked; send(); };
+
+const SCEN = {
+  think3() { state.agents = []; addAgent('ChatGPT'); addAgent('Claude'); addAgent('Gemini'); state.power = 'on'; },
+  mixed() { state.agents = []; addAgent('ChatGPT', 'thinking'); addAgent('Claude', 'waiting'); addAgent('Gemini', 'done'); state.power = 'on'; },
+  done3() { if (state.agents.length < 3) { state.agents = []; addAgent('ChatGPT'); addAgent('Claude'); addAgent('Gemini'); }
+            state.agents.forEach(a => a.status = 'done'); state.power = 'on'; },
+  hotthink() { state.agents = []; addAgent('Claude'); state.load = 100; state.power = 'on'; },
+  clear() { state.agents = []; state.load = 5; state.power = 'on'; },
+};
+document.querySelectorAll('[data-scen]').forEach(b => b.onclick = () => { SCEN[b.dataset.scen](); send(); });
+
+const ATT = { idle: 'покой', thinking: 'думает', waiting: 'ждёт' };
+const PWR = { on: 'работает', sleep: 'сон', off: 'выключен', crash: 'сбой' };
+async function readout() {
+  try {
+    const d = await (await fetch('/api/display')).json();
+    if (!d.attention) { document.getElementById('readout').textContent = 'Экран не подключён — запустите sim.bat'; return; }
+    document.getElementById('readout').innerHTML =
+      `<span>Внимание</span><b>${ATT[d.attention] || d.attention}</b>` +
+      `<span>Думающих</span><b>${d.thinkCount}</b>` +
+      `<span>Нагрев</span><b>${Math.round(d.heatRaw)}% → жар ${Math.round(d.heat * 100)}%</b>` +
+      `<span>Питание</span><b>${PWR[d.power] || d.power}</b>` +
+      `<span>Ждут праздника</span><b>${d.pendingDone}${d.pendingDone && d.cooldownLeft > 0 ? ` (пауза ещё ${Math.ceil(d.cooldownLeft)} с)` : ''}</b>`;
+    document.getElementById('log').textContent = (d.log || []).join('\n');
+  } catch (e) { document.getElementById('readout').textContent = 'Сервер не отвечает'; }
+}
+setInterval(readout, 500);
+
+// start from what the server already has (e.g. after reloading this page)
+fetch('/api/state').then(r => r.json()).then(s => {
+  Object.assign(state, s);
+  for (const a of state.agents) nextId = Math.max(nextId, +String(a.id).slice(1) + 1);
+  render();
+}).catch(render);
+</script>
+</body>
+</html>

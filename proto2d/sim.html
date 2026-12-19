@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CyberPets — экран (симулятор)</title>
+</head>
+<body>
+<script src="engine.js"></script>
+<script src="brain.js"></script>
+<script src="ball.js"></script>
+<script>
+"use strict";
+// The device screen. Reads raw PC data from the server (set by control.html),
+// lets the brain decide, and drives the pet + side panels. Fills the whole window.
+(function () {
+  const { W, H, TAU, clamp } = CyberPet.util;
+  const brain = new CyberBrain.Brain();
+  let raw = { agents: [], load: 5, power: 'on', telemetry: false };
+  let out = null, rows = [];
+  const log = [];                                    // last events, for the control panel readout
+
+  // ---------- side panels ----------
+  const hue = name => { let h = 0; for (const c of name) h = (h * 31 + c.charCodeAt(0)) % 360; return h; };
+  const ROW_X = 22, ROW_Y = 34, ROW_H = 58, ROW_W = 236, MAX_ROWS = 6;
+
+  function drawPanels(ctx, p) {
+    if (!out) return;
+    const T = p.T;
+    ctx.save();
+    ctx.textBaseline = 'middle';
+    const shown = out.panel.slice(0, out.panel.length > MAX_ROWS ? MAX_ROWS - 1 : MAX_ROWS);
+    rows = [];
+    shown.forEach((a, i) => {
+      const y = ROW_Y + i * ROW_H;
+      rows.push({ id: a.id, y });
+      if (a.status === 'waiting') {                  // waiting rows glow amber
+        ctx.fillStyle = `rgba(255,176,70,${.07 + .05 * Math.sin(T * 2.4)})`;
+        ctx.beginPath(); ctx.roundRect(ROW_X - 8, y - 4, ROW_W + 16, ROW_H - 8, 12); ctx.fill();
+      }
+      const cy = y + (ROW_H - 16) / 2;
+      // icon: neutral colored circle with the initial (no real logos)
+      ctx.fillStyle = `hsl(${hue(a.name)},45%,${a.status === 'idle' ? 30 : 46}%)`;
+      ctx.beginPath(); ctx.arc(ROW_X + 16, cy, 16, 0, TAU); ctx.fill();
+      ctx.fillStyle = 'rgba(255,255,255,.92)'; ctx.font = '600 15px system-ui, sans-serif'; ctx.textAlign = 'center';
+      ctx.fillText((a.name[0] || '?').toUpperCase(), ROW_X + 16, cy + 1);
+      ctx.textAlign = 'left'; ctx.font = '15px system-ui, sans-serif';
+      ctx.fillStyle = a.status === 'idle' ? 'rgba(200,208,230,.4)' : 'rgba(220,226,245,.85)';
+      ctx.fillText(a.name.length > 14 ? a.name.slice(0, 13) + '…' : a.name, ROW_X + 42, cy + 1);
+      statusGlyph(ctx, a.status, ROW_X + ROW_W - 14, cy, T);
+    });
+    if (out.panel.length > MAX_ROWS) {
+      ctx.fillStyle = 'rgba(200,208,230,.5)'; ctx.font = '15px system-ui, sans-serif';
+      ctx.fillText(`+${out.panel.length - (MAX_ROWS - 1)}`, ROW_X + 4, ROW_Y + (MAX_ROWS - 1) * ROW_H + 22);
+    }
+    if (raw.telemetry) telemetry(ctx);
+    ctx.restore();
+  }
+
+  function statusGlyph(ctx, st, x, y, T) {
+    if (st === 'thinking') {                         // three dots going round
+      for (let i = 0; i < 3; i++) {
+        const a = T * 3.2 + i * TAU / 3;
+        ctx.fillStyle = `rgba(150,215,255,${.45 + .4 * Math.sin(a)})`;
+        ctx.beginPath(); ctx.arc(x + Math.cos(a) * 7, y + Math.sin(a) * 7, 2.6, 0, TAU); ctx.fill();
+      }
+    } else if (st === 'waiting') {                   // pulsing amber ring
+      const k = .5 + .5 * Math.sin(T * 4);
+      ctx.strokeStyle = `rgba(255,180,80,${.55 + .4 * k})`; ctx.lineWidth = 2.5;
+      ctx.beginPath(); ctx.arc(x, y, 6 + 3 * k, 0, TAU); ctx.stroke();
+      ctx.fillStyle = 'rgba(255,190,90,.95)'; ctx.beginPath(); ctx.arc(x, y, 3, 0, TAU); ctx.fill();
+    } else if (st === 'done') {                      // check mark, not seen yet
+      ctx.strokeStyle = `rgba(120,230,150,${.7 + .25 * Math.sin(T * 1.6)})`; ctx.lineWidth = 3; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+      ctx.beginPath(); ctx.moveTo(x - 7, y); ctx.lineTo(x - 2, y + 5); ctx.lineTo(x + 8, y - 6); ctx.stroke();
+    } else if (st === 'acked') {
+      ctx.strokeStyle = 'rgba(255,180,80,.35)'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(x, y, 6, 0, TAU); ctx.stroke();
+    } else {
+      ctx.fillStyle = 'rgba(200,208,230,.22)'; ctx.beginPath(); ctx.arc(x, y, 3, 0, TAU); ctx.fill();
+    }
+  }
+
+  function telemetry(ctx) {
+    const x = W - 210, y = 40;
+    const bars = [['Нагрузка', raw.load / 100], ['Нагрев', out.heatRaw / 100]];
+    ctx.font = '14px system-ui, sans-serif';
+    bars.forEach(([label, v], i) => {
+      const yy = y + i * 46;
+      ctx.fillStyle = 'rgba(200,208,230,.6)'; ctx.fillText(`${label}  ${Math.round(v * 100)}%`, x, yy);
+      ctx.fillStyle = 'rgba(255,255,255,.08)'; ctx.beginPath(); ctx.roundRect(x, yy + 12, 180, 6, 3); ctx.fill();
+      ctx.fillStyle = v > .8 ? 'rgba(255,120,100,.85)' : 'rgba(150,200,255,.8)';
+      ctx.beginPath(); ctx.roundRect(x, yy + 12, 180 * clamp(v, 0, 1), 6, 3); ctx.fill();
+    });
+  }
+
+  // ---------- pet ----------
+  const pet = CyberPet.start(Object.assign({}, BallPet, { kiosk: true, overlay: drawPanels }));
+
+  // touch / click on an agent row = "seen" / "I'm on it"
+  document.querySelector('canvas').addEventListener('pointerdown', e => {
+    const r = e.target.getBoundingClientRect();
+    const x = (e.clientX - r.left) * W / r.width, y = (e.clientY - r.top) * H / r.height;
+    if (x > ROW_X + ROW_W + 10) return;
+    const row = rows.find(rw => y >= rw.y - 4 && y < rw.y + ROW_H - 8);
+    if (row) brain.ack(row.id);
+  });
+
+  // ---------- brain tick (20 Hz) ----------
+  let last = performance.now() / 1000;
+  setInterval(() => {
+    const now = performance.now() / 1000, dt = now - last; last = now;
+    out = brain.update(raw, now, dt);
+    pet.setMood({ attention: out.attention, thinkCount: out.thinkCount, heat: out.heat, power: out.power });
+    for (const ev of out.events) {
+      pet.trigger(ev);
+      log.unshift(`${new Date().toLocaleTimeString()}  ${ev.type}${ev.count ? ' ×' + ev.count : ''}${ev.to ? ' → ' + ev.to : ''}`);
+    }
+    log.length = Math.min(log.length, 12);
+  }, 50);
+
+  // ---------- server sync ----------
+  async function poll() {
+    try { raw = await (await fetch('/api/state')).json(); } catch (e) { /* server not up yet */ }
+  }
+  async function report() {
+    if (!out) return;
+    const body = JSON.stringify({ attention: out.attention, thinkCount: out.thinkCount, heat: out.heat, heatRaw: out.heatRaw,
+      power: out.power, pendingDone: out.pendingDone, cooldownLeft: out.cooldownLeft, panel: out.panel, log });
+    try { await fetch('/api/display', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body }); } catch (e) { }
+  }
+  setInterval(poll, 150);
+  setInterval(report, 400);
+  poll();
+})();
+</script>
+</body>
+</html>

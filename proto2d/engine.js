@@ -30,7 +30,10 @@
     button { background: #191c27; color: #dfe3f2; border: 1px solid #2c3142; border-radius: 8px; padding: 6px 12px; font: inherit; cursor: pointer; }
     button:hover { background: #222738; }
     button.on { background: #3a4470; border-color: #5664a0; }
-    .fps { opacity: .5; font-variant-numeric: tabular-nums; min-width: 60px; text-align: right; }`;
+    .fps { opacity: .5; font-variant-numeric: tabular-nums; min-width: 60px; text-align: right; }
+    body.kiosk { background: #000; gap: 0; cursor: none; overflow: hidden; }
+    body.kiosk .screen { width: min(100vw, calc(100vh * 1024 / 600)); border-radius: 0; box-shadow: none; }
+    body.kiosk .bar { display: none; }`;
 
   function start(character) {
     const ch = Object.assign({
@@ -41,6 +44,7 @@
       glow: { dy: 58, w: 1.05 },                      // levitation glow under the pet
       aura: { dy: 0, r: 1.75 },                       // soft aura behind the pet (in R)
       buttons: [],                                    // extra debug buttons: [label, fn(pet)]
+      kiosk: false,                                   // full window, no frame / buttons (the real 7" screen)
     }, character);
 
     // ---------- page ----------
@@ -49,6 +53,7 @@
     const cvs = document.createElement('canvas'); screen.appendChild(cvs);
     const bar = document.createElement('div'); bar.className = 'bar';
     document.body.append(screen, bar);
+    if (ch.kiosk) document.body.classList.add('kiosk');
     const ctx = cvs.getContext('2d');
     const dpr = Math.min(2, window.devicePixelRatio || 1);
     cvs.width = W * dpr; cvs.height = H * dpr;
@@ -71,6 +76,10 @@
       // left and right have different springs, so they lag and settle out of sync.
       eyes: [{ yaw: S(), dy: S() }, { yaw: S(), dy: S() }],
       x: CX, y: CY, velX: 0, velY: 0,
+      // what the pet should show — set from outside (brain.js) via p.setMood / p.trigger
+      mood: { attention: 'idle', thinkCount: 0, heat: 0, power: 'on' },
+      thinkVis: S(), waitK: S(), sleepK: S(), offK: S(), crashK: S(), heatK: S(), zoom: S(1),
+      breathPh: 0, knocks: [], fx: [], nextSweat: 0, nextZ: 0, celebrateQueued: 0,
     };
     // yaw spring (k, d), vertical spring (kd, dd), how much the eye is thrown by body acceleration (g)
     const EYE = [{ k: 1000, d: 19, kd: 210, dd: 11, g: .22 }, { k: 600, d: 16, kd: 160, dd: 9, g: .17 }];
@@ -79,6 +88,16 @@
     function pickGaze(force) {
       const r = Math.random();
       let nx, ny, hold;
+      const m = p.mood;
+      if (!force && m.power === 'sleep') { p.gaze = { x: 0, y: .5 }; p.nextGaze = p.T + 2; return; }
+      if (!force && m.attention === 'waiting' && m.power === 'on') {          // looks at you and waits
+        p.gaze = { x: rand(-.06, .06), y: rand(-.02, .06) }; p.nextGaze = p.T + rand(1.5, 3); return;
+      }
+      if (!force && m.attention === 'thinking' && m.power === 'on' && r < .8) { // looks up and aside, "inside"
+        const side = Math.random() < .5 ? -1 : 1;
+        nx = side * rand(.35, .7); ny = rand(-.6, -.32); hold = rand(1.4, 3.2);
+        p.gaze = { x: nx, y: ny }; p.nextGaze = p.T + hold; return;
+      }
       if (force) { nx = (p.gaze.x > 0 ? -1 : 1) * rand(.75, .95); ny = rand(-.2, .3); hold = rand(1.6, 2.4); }
       else if (r < .45) { nx = rand(-.12, .12); ny = rand(-.08, .1); hold = rand(2.2, 4.5); }   // look at the viewer
       else if (r < .85) { nx = rand(-.7, .7); ny = rand(-.45, .4); hold = rand(1.2, 3); }
@@ -138,8 +157,29 @@
 
       if (T > p.nextGaze && act.phase === 'idle') pickGaze(false);
       if (T > p.nextMicro) { p.micro = { x: rand(-.035, .035), y: rand(-.025, .025) }; p.nextMicro = T + rand(.35, .9); }
-      if (T > p.nextBlink && !p.spin.on) { const r = Math.random(); startBlink(r < .72 ? 'quick' : r < .88 ? 'double' : 'sleepy'); }
-      if (T > p.nextAction && act.phase === 'idle') startAction(Math.random() < .4);
+      const m = p.mood, on = m.power === 'on';
+      if (T > p.nextBlink && !p.spin.on && on) { const r = Math.random(); startBlink(r < .72 ? 'quick' : r < .88 ? 'double' : 'sleepy'); }
+      // random boosts / spins only when calm; a queued celebration goes first
+      if (act.phase === 'idle' && on && p.celebrateQueued) { startAction(true); p.celebrateQueued = 0; }
+      if (T > p.nextAction && act.phase === 'idle') {
+        if (on && m.attention === 'idle' && m.heat < .6) startAction(Math.random() < .4); else p.nextAction = T + rand(5, 9);
+      }
+
+      // mood blends (springs, so every state flows into every other)
+      spring(p.thinkVis, on && m.thinkCount > 0 ? (m.attention === 'thinking' ? 1 : .5) : 0, 30, 11, dt);
+      spring(p.waitK, on && m.attention === 'waiting' ? 1 : 0, 40, 12, dt);
+      spring(p.sleepK, m.power === 'sleep' ? 1 : 0, 6, 5, dt);
+      spring(p.offK, m.power === 'off' ? 1 : 0, 8, 6, dt);
+      spring(p.crashK, m.power === 'crash' ? 1 : 0, 30, 10, dt);
+      spring(p.heatK, m.heat, 6, 5, dt);
+      const heat = clamp(p.heatK.x, 0, 1), sleepK = clamp(p.sleepK.x, 0, 1), offK = clamp(p.offK.x, 0, 1), waitK = clamp(p.waitK.x, 0, 1);
+
+      // waiting: knock-knock towards the viewer
+      while (p.knocks.length && p.knocks[0] <= T) {
+        p.knocks.shift();
+        p.zoom.v += 1.5; p.squash.v -= 2.4;
+        p.eyes.forEach((e, i) => { e.dy.v += 60 * (i ? .8 : 1); });
+      }
 
       // occasional action: dip (anticipation) -> boost up -> float back with an underdamped spring
       let sExtra = 0, gy = p.gaze.y, liftTarget = 0;
@@ -150,7 +190,7 @@
         gy = -.45;                                    // glance up before the boost
         if (k >= 1) {
           act.phase = 'boost'; act.t0 = T;
-          p.lift.v -= 470;
+          p.lift.v -= 470 * (1 - .45 * heat);         // a hot pet jumps lower
           p.squash.v += 3.2;
           p.eyes.forEach((e, i) => { e.dy.v += 470 * EYE[i].g; });   // the jerk leaves the eyes behind
           if (ch.onBoost) ch.onBoost(p);
@@ -162,14 +202,19 @@
         if (T - act.t0 > 1.6) { act.phase = 'idle'; p.nextAction = T + rand(14, 24); p.nextGaze = T + rand(.3, .8); }
       }
 
-      // breathing: slightly faster inhale, slower exhale
-      const ph = (T / 3.9) % 1;
+      // breathing: slightly faster inhale, slower exhale; faster and deeper when hot, slow and deep asleep
+      const period = (3.9 - 1.7 * heat) * (1 - sleepK) + 6 * sleepK;
+      p.breathPh = (p.breathPh + dt / period) % 1;
+      const ph = p.breathPh;
       const br = ph < .42 ? easeInOut(ph / .42) : 1 - easeInOut((ph - .42) / .58);
-      const breath = (br - .5) * ch.breath;
+      const breath = (br - .5) * ch.breath * (1 + .9 * heat) * (1 + .5 * sleepK);
 
-      // hover: slow, non-repeating drift (sum of incommensurate sines)
-      const hx = 16 * Math.sin(T * .29) + 6 * Math.sin(T * .71 + 1.3);
-      const hy = 9 * Math.sin(T * TAU / 4.8) + 3 * Math.sin(T * TAU / 2.3 + .7);
+      // hover: slow, non-repeating drift (sum of incommensurate sines); calmer asleep, lower when asleep / off
+      const calm = 1 - .6 * sleepK;
+      let hx = (16 * Math.sin(T * .29) + 6 * Math.sin(T * .71 + 1.3)) * calm;
+      const hy = (9 * Math.sin(T * TAU / 4.8) + 3 * Math.sin(T * TAU / 2.3 + .7)) * calm + 40 * sleepK + 30 * offK - 10 * waitK;
+      if (heat > .85) hx += Math.sin(T * 47) * 2.2 * (heat - .85) / .15;     // trembles when overheating
+      if (p.crashK.x > .05) hx += rand(-7, 7) * p.crashK.x;                    // glitch shake
 
       const liftAcc = 34 * (liftTarget - p.lift.x) - 4.6 * p.lift.v;
       spring(p.lift, liftTarget, 34, 4.6, dt);
@@ -184,6 +229,8 @@
       spring(p.headX, p.gaze.x * .9 + sway, 50, 10.5, dt);   // the head ends up where the eyes are, only lags
       spring(p.headY, gy * .85, 50, 10.5, dt);
       spring(p.squash, breath + sExtra + sVel, 230, 7.5, dt);
+      spring(p.zoom, 1 + .1 * waitK - .15 * offK, 120, 14, dt);
+      updateFx(dt, heat, sleepK);
 
       // body turn (spin) with weight, then unwrap the full turn once it has settled
       spring(p.spinB, spinTarget(), 75, 12, dt);
@@ -206,6 +253,92 @@
       });
 
       if (ch.update) ch.update(p, dt);
+    }
+
+    // ---------- mood input (called by the simulator / firmware glue) ----------
+    p.setMood = mood => Object.assign(p.mood, mood);
+    p.trigger = ev => {
+      if (ev.type === 'waitIntro') p.knocks.push(p.T + .05, p.T + .33);
+      else if (ev.type === 'waitNod') p.knocks.push(p.T + .05);
+      else if (ev.type === 'waitNudge') p.knocks.push(p.T + .05, p.T + .33, p.T + .61);
+      else if (ev.type === 'celebrate') {
+        p.celebrateQueued = 1;
+        burst(14 + 8 * Math.min(4, ev.count - 1));
+      } else if (ev.type === 'power' && ev.to === 'on' && ev.from !== 'on') {
+        p.squash.v += 2.6; p.blinks = []; startBlink('double');                // waking up: stretch and blink
+      }
+    };
+
+    // ---------- effects: sweat, celebration sparkles, sleep bubbles ----------
+    function burst(n) {
+      for (let i = 0; i < n; i++) {
+        const a = rand(0, TAU), v = rand(170, 330);
+        p.fx.push({ kind: 'spark', x: p.x + Math.cos(a) * R * .9, y: p.y + Math.sin(a) * R * .9, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 60, t: 0, life: rand(.8, 1.3), r: rand(2.5, 5) });
+      }
+    }
+    function updateFx(dt, heat, sleepK) {
+      if (heat > .3 && p.T > p.nextSweat) {                    // drops appear on the upper sides and slide down
+        const side = Math.random() < .5 ? -1 : 1;
+        p.fx.push({ kind: 'sweat', side, u: side > 0 ? rand(-1.25, -.55) : Math.PI - rand(-1.25, -.55), t: 0, life: 9, fall: false, r: rand(3.5, 5.5) });
+        p.nextSweat = p.T + rand(.6, 1.4) / ((heat - .3) * 3);
+      }
+      if (sleepK > .7 && p.T > p.nextZ) {
+        p.fx.push({ kind: 'z', x: p.x + R * .55, y: p.y - R * .75, t: 0, life: 3.2, r: rand(4, 7), ph: rand(0, TAU) });
+        p.nextZ = p.T + rand(1.1, 1.8);
+      }
+      for (const f of p.fx) {
+        f.t += dt;
+        if (f.kind === 'spark') { f.vx *= Math.exp(-2.6 * dt); f.vy = f.vy * Math.exp(-2.6 * dt) + 90 * dt; f.x += f.vx * dt; f.y += f.vy * dt; }
+        else if (f.kind === 'z') { f.y -= 22 * dt; f.x += Math.sin(p.T * 1.7 + f.ph) * 8 * dt; }
+        else if (f.kind === 'sweat') {
+          if (!f.fall) {
+            f.u += (f.side > 0 ? 1 : -1) * dt * (.35 + f.t * .5);          // slides along the body, speeding up
+            const lim = f.side > 0 ? .75 : Math.PI - .75;
+            if (f.side > 0 ? f.u > lim : f.u < lim) { f.fall = true; f.x = p.x + Math.cos(f.u) * R; f.y = p.y + Math.sin(f.u) * R; f.vx = f.side * 25; f.vy = 60; f.ft = 0; }
+          } else { f.ft += dt; f.vy += 700 * dt; f.x += f.vx * dt; f.y += f.vy * dt; if (f.ft > .7) f.t = f.life; }
+        }
+      }
+      p.fx = p.fx.filter(f => f.t < f.life);
+    }
+    function drawFx(cx, cy, rx, ry, kind) {
+      for (const f of p.fx) {
+        if (f.kind !== kind) continue;
+        if (kind === 'spark') {
+          const a = 1 - f.t / f.life;
+          softEllipse(f.x, f.y, f.r * 3, f.r * 3, 0, [[0, `rgba(255,236,170,${.9 * a})`], [.3, `rgba(255,220,140,${.45 * a})`], [1, 'rgba(255,220,140,0)']]);
+        } else if (kind === 'z') {
+          const a = Math.sin(Math.PI * f.t / f.life) * .5;
+          ctx.strokeStyle = `rgba(200,212,255,${a})`; ctx.lineWidth = 1.6;
+          ctx.beginPath(); ctx.arc(f.x, f.y, f.r * (1 + f.t * .25), 0, TAU); ctx.stroke();
+        } else if (kind === 'sweat') {
+          let x, y, a = 1;
+          if (!f.fall) { x = cx + Math.cos(f.u) * rx * .97; y = cy + Math.sin(f.u) * ry * .97; }
+          else { x = f.x; y = f.y; a = 1 - f.ft / .7; }
+          const r = f.r;
+          ctx.save(); ctx.translate(x, y); ctx.globalAlpha = a;
+          ctx.beginPath(); ctx.moveTo(0, -r * 1.7);
+          ctx.bezierCurveTo(r * .9, -r * .2, r, r, 0, r); ctx.bezierCurveTo(-r, r, -r * .9, -r * .2, 0, -r * 1.7);
+          const g = ctx.createLinearGradient(0, -r * 1.7, 0, r);
+          g.addColorStop(0, 'rgba(190,225,255,.75)'); g.addColorStop(1, 'rgba(120,180,255,.9)');
+          ctx.fillStyle = g; ctx.fill();
+          ctx.fillStyle = 'rgba(255,255,255,.85)'; ctx.beginPath(); ctx.arc(-r * .3, -r * .1, r * .25, 0, TAU); ctx.fill();
+          ctx.restore();
+        }
+      }
+    }
+    // "thoughts": small lights orbiting the head, one per thinking agent (max 5)
+    function drawThoughts(cx, cy, front) {
+      const vis = p.thinkVis.x;
+      if (vis < .02) return;
+      const n = Math.max(1, Math.min(5, p.mood.thinkCount || 1));
+      for (let i = 0; i < n; i++) {
+        const a = p.T * 1.15 + i * TAU / n;
+        const z = Math.sin(a);
+        if ((z >= 0) !== front) continue;
+        const x = cx + Math.cos(a) * R * 1.3, y = cy - R * .62 + z * R * .22;
+        const s = (4 + 2 * z) * (.6 + .4 * vis), al = vis * (.55 + .35 * z);
+        softEllipse(x, y, s * 3.2, s * 3.2, 0, [[0, `rgba(150,215,255,${.85 * al})`], [.25, `rgba(130,200,255,${.4 * al})`], [1, 'rgba(130,200,255,0)']]);
+      }
     }
 
     // ---------- virtual space ----------
@@ -306,23 +439,41 @@
       softEllipse(cx, CY + R + ch.glow.dy, R * ch.glow.w * (1.25 - .25 * dist), 24, 0,
         [[0, `rgba(140,160,255,${.13 * dist})`], [.55, `rgba(120,140,255,${.05 * dist})`], [1, 'rgba(120,140,255,0)']]);
 
-      ctx.save();
-      ctx.translate(cx, cy); ctx.rotate(lean); ctx.translate(-cx, -cy);
-      softEllipse(cx, cy + R * ch.aura.dy, R * ch.aura.r, R * ch.aura.r, 0, [[0, 'rgba(185,200,255,.11)'], [.55, 'rgba(160,180,255,.04)'], [1, 'rgba(160,180,255,0)']]);
+      const zoom = p.zoom.x, heat = clamp(p.heatK.x, 0, 1), waitK = clamp(p.waitK.x, 0, 1);
+      const sleepK = clamp(p.sleepK.x, 0, 1), offK = clamp(p.offK.x, 0, 1), crashK = clamp(p.crashK.x, 0, 1);
+      const sx = (1 - s * .85) * (1 + smear), sy = (1 + s) * (1 - smear * .6);
 
+      ctx.save();
+      ctx.translate(cx, cy); ctx.scale(zoom, zoom); ctx.rotate(lean); ctx.translate(-cx, -cy);
+      // aura: cool blue; pulses warm amber while waiting for the user, reddens with heat
+      const pulse = .5 + .5 * Math.sin(p.T * 2.4);
+      const ar = Math.round(185 + 70 * Math.max(waitK, heat)), ag = Math.round(200 - 20 * waitK - 80 * heat), ab = Math.round(255 - 140 * waitK - 130 * heat);
+      const aa = (.11 + waitK * .1 * pulse + heat * .05) * (1 - .5 * sleepK);
+      softEllipse(cx, cy + R * ch.aura.dy, R * ch.aura.r, R * ch.aura.r, 0, [[0, `rgba(${ar},${ag},${ab},${aa})`], [.55, `rgba(${ar},${ag},${ab},${aa * .36})`], [1, `rgba(${ar},${ag},${ab},0)`]]);
+
+      drawThoughts(cx, cy, false);                    // thoughts passing behind the head
       ch.draw({
-        ctx, p, R, cx, cy, s, sx: (1 - s * .85) * (1 + smear), sy: (1 + s) * (1 - smear * .6),
+        ctx, p, R, cx, cy, s, sx, sy, heat,
         yaw: p.lookX.x * .5 + p.spinB.x, pitch: p.lookY.x * .36,           // where the face points
         eyes: p.eyes.map(e => ({ yaw: e.yaw.x, dy: e.dy.x })),             // each eye, with its own lag (left, right)
         hyaw: p.headX.x * .5 + p.spinB.x, hpitch: p.headY.x * .36,         // rest of the face (muzzle, ears)
-        closure: blinkClosure(),
+        closure: Math.max(blinkClosure(), sleepK, offK, crashK * .75),
         softEllipse, proj, whiteFur, bodyShading,
       });
+      drawFx(cx, cy, R * sx, R * sy, 'sweat');
+      drawThoughts(cx, cy, true);                     // ... and in front of it
       ctx.restore();
 
+      drawFx(cx, cy, 0, 0, 'z');
+      drawFx(cx, cy, 0, 0, 'spark');
       drawMotes(true);                                // out-of-focus motes in front
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.drawImage(vignette, 0, 0);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      if (ch.overlay) ch.overlay(ctx, p);             // side panels etc.
+      if (sleepK > .01) { ctx.fillStyle = `rgba(0,0,8,${.38 * sleepK})`; ctx.fillRect(0, 0, W, H); }
+      if (crashK > .01) { ctx.fillStyle = `rgba(255,40,50,${crashK * rand(.06, .18)})`; ctx.fillRect(0, 0, W, H); }
+      if (offK > .01) { ctx.fillStyle = `rgba(0,0,0,${.97 * offK})`; ctx.fillRect(0, 0, W, H); }
     }
 
     // ---------- loop + debug buttons ----------
