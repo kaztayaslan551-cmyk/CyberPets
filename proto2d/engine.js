@@ -11,6 +11,7 @@
 (function () {
   const W = 1024, H = 600, TAU = Math.PI * 2;
   const rand = (a, b) => a + Math.random() * (b - a);
+  const pick = a => a[Math.floor(Math.random() * a.length)];
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   const easeIn = t => t * t;
   const easeOut = t => 1 - (1 - t) * (1 - t) * (1 - t);
@@ -83,7 +84,8 @@
       // thinking: concentration (concK), squint, head tilt, reading pattern, variations, absorbed particles
       concK: S(), squint: S(), tilt: S(), thinkSide: 1, readStep: 0, readLine: 0,
       nextThinkVar: 0, tiltUntil: 0, tiltDir: 1, hmmUntil: 0, wasThinking: false,
-      readPhase: 'read', readUntil: 0, turnUntil: 0,
+      readPhase: 'read', readUntil: 0, turnUntil: 0, segLeft: 2, wasReading: false, unsquintAt: 0,
+      wide: S(), ringSlow: S(1),
       absorb: [], flashes: [], nextAbsorb: 0,
     };
     // yaw spring (k, d), vertical spring (kd, dd), how much the eye is thrown by body acceleration (g)
@@ -111,9 +113,9 @@
       p.nextGaze = p.T + hold;
     }
 
-    function startBlink(type) {
+    function startBlink(type, force) {              // force: a blink the acting needs (not skipped if one was just done)
       const b = p.blinks;
-      if (b.length && p.T - b[b.length - 1].t0 < .35) return;
+      if (!force && b.length && p.T - b[b.length - 1].t0 < .35) return;
       b.push({ t0: p.T, type });
       p.nextBlink = p.T + (p.concK.x > .5 ? rand(5, 9) : rand(2.4, 5.8));
     }
@@ -161,8 +163,8 @@
 
       if (T > p.nextGaze && act.phase === 'idle') pickGaze(false);
       if (T > p.nextMicro) {
-        if (p.concK.x > .5 && p.readPhase === 'ponder') {   // making sense of it: eyes drift a little to the centre
-          p.micro = { x: -p.thinkSide * rand(.1, .16), y: rand(.06, .12) }; p.nextMicro = T + rand(.8, 1.4);
+        if (p.concK.x > .5 && p.readPhase === 'ponder') {   // making sense of it: the gaze is fixed
+          p.micro = { x: 0, y: 0 }; p.nextMicro = T + .5;
         } else if (p.concK.x > .5) {                  // "reading": small steps along a line, then back to its start
           p.readStep++;
           if (p.readStep > 5) { p.readStep = 0; p.readLine = (p.readLine + 1) % 3; }
@@ -179,32 +181,50 @@
       const thinking = on && m.attention === 'thinking';
       if (thinking && !p.wasThinking) {
         p.thinkSide = Math.random() < .5 ? -1 : 1; p.nextGaze = T; p.nextThinkVar = T + rand(12, 22);
-        p.readPhase = 'read'; p.readUntil = T + rand(3.5, 7);
+        p.readPhase = 'read'; p.readUntil = T + rand(2.5, 6.5); p.segLeft = pick([1, 2, 2, 2, 3, 3]);
       }
       p.wasThinking = thinking;
-      // read = reading with a squint, scan = reading with normal eyes, ponder = normal eyes, still, "making sense of it"
-      if (thinking && T > p.readUntil) {
+      // Reading comes in segments: 'read' (with a squint) and 'scan' (normal eyes), in a loose random order and with
+      // random lengths. Every 1-3 segments (random) a short 'ponder': the gaze goes a little up and stays, the eyes
+      // get a touch taller, the rings slow down; after ~2 s back to reading. Hard to predict on purpose.
+      // Every move into and out of 'ponder' happens behind a blink.
+      if (thinking && T > p.readUntil && act.phase === 'idle') {
         const r = Math.random();
-        if (p.readPhase === 'read') {
-          if (r < .6) { p.readPhase = 'ponder'; p.readUntil = T + rand(1.3, 2.6); if (Math.random() < .5) startBlink('slow'); }
-          else { p.readPhase = 'scan'; p.readUntil = T + rand(2.5, 5); }
-        } else if (p.readPhase === 'ponder') {
-          if (r < .6) { p.readPhase = 'scan'; p.readUntil = T + rand(2.5, 5); } else { p.readPhase = 'read'; p.readUntil = T + rand(3.5, 7.5); }
-          p.readStep = 0;
-        } else { p.readPhase = 'read'; p.readUntil = T + rand(3.5, 7.5); }
+        if (p.readPhase === 'ponder') {
+          p.readPhase = r < .55 ? 'read' : 'scan';
+          p.readUntil = T + (p.readPhase === 'read' ? rand(2.5, 6.5) : rand(2, 5));
+          p.segLeft = pick([1, 2, 2, 2, 3, 3]); p.readStep = 0;
+          startBlink('quick', true); p.nextGaze = T + .05;          // back to the reading spot
+        } else if (--p.segLeft <= 0) {
+          p.readPhase = 'ponder'; p.readUntil = T + rand(1.6, 2.8);
+          startBlink('quick', true);
+          p.gaze = { x: p.thinkSide * rand(.08, .2), y: rand(-.68, -.58) }; p.nextGaze = T + 99;
+        } else {
+          const next = p.readPhase === 'read' ? (r < .75 ? 'scan' : 'read') : (r < .65 ? 'read' : 'scan');
+          p.readPhase = next; p.readUntil = T + (next === 'read' ? rand(2.5, 6.5) : rand(2, 5));
+        }
       }
-      if (thinking && T > p.nextThinkVar && act.phase === 'idle') {
+      if (thinking && T > p.nextThinkVar && act.phase === 'idle' && p.readPhase !== 'ponder') {
         const r = Math.random();
-        if (r < .4) { p.thinkSide *= -1; p.nextGaze = T + .12; p.turnUntil = T + 1.2; startBlink('slow'); }   // eyes open up while turning
+        if (r < .4) { p.thinkSide *= -1; p.nextGaze = T + .12; p.turnUntil = T + 1.2; startBlink('slow', true); }   // eyes open up while turning
         else if (r < .75) { p.tiltUntil = T + rand(2.2, 3.6); p.tiltDir = Math.random() < .5 ? -1 : 1; }
         else { p.squash.v -= 1.9; p.hmmUntil = T + .9; }
         p.nextThinkVar = T + rand(20, 40);
       }
       spring(p.concK, thinking ? 1 : 0, 14, 7, dt);
+      // out of the squint always through a blink: the eyes change shape while the lids are closed
       const reading = thinking && p.readPhase === 'read' && T > p.turnUntil;
-      const sqT = (reading ? 1 : 0) + (T < p.hmmUntil ? .35 : 0);
-      if (sqT < p.squint.x) spring(p.squint, sqT, 260, 25, dt);   // out of a squint: a quick snap back to normal eyes
-      else spring(p.squint, sqT, 26, 8.5, dt);                    // into it: slowly
+      if (p.wasReading && !reading) {
+        const lastB = p.blinks[p.blinks.length - 1];
+        if (lastB && lastB.type === 'slow' && T - lastB.t0 < .05) p.unsquintAt = T + .17;   // a slow blink just started
+        else { startBlink('quick', true); p.unsquintAt = T + .08; }
+      }
+      p.wasReading = reading;
+      if (p.unsquintAt && T >= p.unsquintAt) { p.squint.x = 0; p.squint.v = 0; p.unsquintAt = 0; }
+      if (!p.unsquintAt) spring(p.squint, (reading ? 1 : 0) + (T < p.hmmUntil ? .35 : 0), 26, 8.5, dt);   // into it: slowly
+      const pondering = thinking && p.readPhase === 'ponder';
+      spring(p.wide, pondering ? 1 : 0, 30, 9, dt);                 // pondering: eyes a touch taller
+      spring(p.ringSlow, pondering ? .3 : 1, 4, 4, dt);            // ... and the rings slow down
       spring(p.tilt, thinking && T < p.tiltUntil ? p.tiltDir * .11 : 0, 18, 6.5, dt);
       if (p.thinkVis.x > .6 && T > p.nextAbsorb) spawnAbsorb();
       // random boosts / spins only when calm; a queued celebration goes first
@@ -425,7 +445,7 @@
         while (rg.seq.length && rg.seq[0].at <= T) { const e = rg.seq.shift(); rg.tSpd = e.spd; rg.tGlow = e.glow; rg.kSpd = e.k; }
         spring(rg.spd, rg.tSpd, rg.kSpd, 2 * Math.sqrt(rg.kSpd) * .9, dt);
         spring(rg.glow, rg.tGlow, 5, 4, dt);
-        rg.phase += rg.spd.x * dt;
+        rg.phase += rg.spd.x * p.ringSlow.x * dt;
       }
     }
     function ringPoint(rg, a) {                       // point of a ring in units of its radius; z > 0 = in front
@@ -665,6 +685,7 @@
         hyaw: p.headX.x * .5 + p.spinB.x, hpitch: p.headY.x * .36,         // rest of the face (muzzle, ears)
         closure: Math.max(blinkClosure(), sleepK, offK, crashK * .75),
         squint: clamp(p.squint.x, 0, 1.3),              // 0 = idle eyes, 1 = reading squint
+        wide: clamp(p.wide.x, 0, 1.2),                  // pondering: eyes a touch taller
         softEllipse, proj, whiteFur, bodyShading,
       });
       drawFx(cx, cy, R * sx, R * sy, 'sweat');

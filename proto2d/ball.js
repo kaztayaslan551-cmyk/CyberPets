@@ -30,7 +30,7 @@ window.BallPet = {
       if (p.z <= 0 || p.fx < .03) continue;
       const k = R / 150;                             // eye sizes were tuned at R = 150
       const ew = 13 * k * p.fx;                       // half-width
-      const eh = 31 * k * p.fy * (1 + s * 1.3);       // half-height
+      const eh = 31 * k * p.fy * (1 + s * 1.3) * (1 + .1 * (g.wide || 0));   // half-height (taller when pondering)
       const ery = Math.max(eh * open, 3 * k);
       const oy = -(eh - ery);                         // the lid comes down from the top, the bottom stays
       ctx.save();
