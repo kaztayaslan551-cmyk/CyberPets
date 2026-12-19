@@ -66,8 +66,14 @@
       blinks: [],
       act: { phase: 'idle', t0: 0, spin: false, dir: 1 },
       spin: { on: false, t0: 0, dir: 1 },
+      spinB: S(),                    // body turn angle (spring = weight); 0 at rest
+      // each eye is "loose" on the face: it follows the body with its own spring (overlap / follow-through).
+      // left and right have different springs, so they lag and settle out of sync.
+      eyes: [{ yaw: S(), dy: S() }, { yaw: S(), dy: S() }],
       x: CX, y: CY, velX: 0, velY: 0,
     };
+    // yaw spring (k, d), vertical spring (kd, dd), how much the eye is thrown by body acceleration (g)
+    const EYE = [{ k: 1000, d: 19, kd: 210, dd: 11, g: .22 }, { k: 600, d: 16, kd: 160, dd: 9, g: .17 }];
 
     // ---------- behaviour ----------
     function pickGaze(force) {
@@ -116,10 +122,14 @@
       p.act.phase = 'antic'; p.act.t0 = p.T;
       p.act.spin = withSpin; p.act.dir = Math.random() < .5 ? -1 : 1;
     }
-    function spinAngle(lag) {                       // full turn of the face around the head
+    // spin: the target angle only says where to go; the spring on spinB adds the weight
+    // (slow start after a small wind-up, a fast turn, a soft overshoot and settle at the end)
+    const SPIN_WIND = .24, SPIN_DRIVE = .34;
+    function spinTarget() {
       if (!p.spin.on) return 0;
-      const k = clamp((p.T - p.spin.t0 - lag) / .95, 0, 1);
-      return p.spin.dir * TAU * easeInOut(k);
+      const t = p.T - p.spin.t0, dir = p.spin.dir;
+      if (t < SPIN_WIND) return -dir * .3 * easeInOut(t / SPIN_WIND);             // wind-up: a little the other way
+      return dir * (-.3 + (TAU + .3) * easeIn(clamp((t - SPIN_WIND) / SPIN_DRIVE, 0, 1)));
     }
 
     function update(dt) {
@@ -142,15 +152,15 @@
           act.phase = 'boost'; act.t0 = T;
           p.lift.v -= 470;
           p.squash.v += 3.2;
+          p.eyes.forEach((e, i) => { e.dy.v += 470 * EYE[i].g; });   // the jerk leaves the eyes behind
           if (ch.onBoost) ch.onBoost(p);
-          if (act.spin) { p.spin.on = true; p.spin.t0 = T + .05; p.spin.dir = act.dir; p.blinks = []; }
+          if (act.spin) { p.spin.on = true; p.spin.t0 = T; p.spin.dir = act.dir; p.blinks = []; }
         }
       }
       if (act.phase === 'boost') {
         gy = p.lift.v < -60 ? -.3 : p.gaze.y;
         if (T - act.t0 > 1.6) { act.phase = 'idle'; p.nextAction = T + rand(14, 24); p.nextGaze = T + rand(.3, .8); }
       }
-      if (p.spin.on && T - p.spin.t0 > 1.2) p.spin.on = false;
 
       // breathing: slightly faster inhale, slower exhale
       const ph = (T / 3.9) % 1;
@@ -161,6 +171,7 @@
       const hx = 16 * Math.sin(T * .29) + 6 * Math.sin(T * .71 + 1.3);
       const hy = 9 * Math.sin(T * TAU / 4.8) + 3 * Math.sin(T * TAU / 2.3 + .7);
 
+      const liftAcc = 34 * (liftTarget - p.lift.x) - 4.6 * p.lift.v;
       spring(p.lift, liftTarget, 34, 4.6, dt);
       const px = p.x, py = p.y;
       p.x = CX + hx; p.y = CY + hy + p.lift.x;
@@ -173,6 +184,26 @@
       spring(p.headX, p.gaze.x * .9 + sway, 50, 10.5, dt);   // the head ends up where the eyes are, only lags
       spring(p.headY, gy * .85, 50, 10.5, dt);
       spring(p.squash, breath + sExtra + sVel, 230, 7.5, dt);
+
+      // body turn (spin) with weight, then unwrap the full turn once it has settled
+      spring(p.spinB, spinTarget(), 75, 12, dt);
+      if (p.spin.on && T - p.spin.t0 > SPIN_WIND + SPIN_DRIVE) {
+        const end = p.spin.dir * TAU;
+        if (Math.abs(p.spinB.x - end) < .015 && Math.abs(p.spinB.v) < .15 && p.eyes.every(e => Math.abs(e.yaw.v) < .2)) {
+          p.spin.on = false;
+          p.spinB.x -= end;
+          for (const e of p.eyes) e.yaw.x -= end;
+        }
+      }
+
+      // eyes follow the face with their own springs: lag on the way, overshoot and settle on stop
+      const faceYaw = p.lookX.x * .5 + p.spinB.x;
+      p.eyes.forEach((e, i) => {
+        const c = EYE[i];
+        spring(e.yaw, faceYaw, c.k, c.d, dt);
+        e.dy.v += -liftAcc * c.g * dt;              // body accelerates up -> eyes sink, and the other way round
+        spring(e.dy, 0, c.kd, c.dd, dt);
+      });
 
       if (ch.update) ch.update(p, dt);
     }
@@ -266,7 +297,9 @@
 
       const s = p.squash.x;
       const cx = p.x, cy = p.y;
-      const lean = p.headX.x * .035 + clamp(p.velX * .006, -.08, .08);
+      // lean into the movement; during a spin also bank into the turn (and back on the overshoot)
+      const lean = p.headX.x * .035 + clamp(p.velX * .006, -.08, .08) + clamp(p.spinB.v * .008, -.14, .14);
+      const smear = clamp(Math.abs(p.spinB.v) * .004, 0, .07);   // a fast turn stretches the body sideways
 
       // levitation glow under the pet: tighter and brighter when it dips, wider and fainter when it rises
       const dist = clamp(1 - (CY - cy) / 140, .3, 1.25);
@@ -278,9 +311,10 @@
       softEllipse(cx, cy + R * ch.aura.dy, R * ch.aura.r, R * ch.aura.r, 0, [[0, 'rgba(185,200,255,.11)'], [.55, 'rgba(160,180,255,.04)'], [1, 'rgba(160,180,255,0)']]);
 
       ch.draw({
-        ctx, p, R, cx, cy, s, sx: 1 - s * .85, sy: 1 + s,
-        yaw: p.lookX.x * .5 + spinAngle(0), pitch: p.lookY.x * .36,          // eyes
-        hyaw: p.headX.x * .5 + spinAngle(.05), hpitch: p.headY.x * .36,      // rest of the face (lags a touch)
+        ctx, p, R, cx, cy, s, sx: (1 - s * .85) * (1 + smear), sy: (1 + s) * (1 - smear * .6),
+        yaw: p.lookX.x * .5 + p.spinB.x, pitch: p.lookY.x * .36,           // where the face points
+        eyes: p.eyes.map(e => ({ yaw: e.yaw.x, dy: e.dy.x })),             // each eye, with its own lag (left, right)
+        hyaw: p.headX.x * .5 + p.spinB.x, hpitch: p.headY.x * .36,         // rest of the face (muzzle, ears)
         closure: blinkClosure(),
         softEllipse, proj, whiteFur, bodyShading,
       });
@@ -322,7 +356,7 @@
     requestAnimationFrame(frame);
 
     // handles for debugging from the console: pet.api.update(1/240), pet.api.draw() ...
-    p.api = { update, draw, pickGaze, startBlink, startAction, spinAngle };
+    p.api = { update, draw, pickGaze, startBlink, startAction };
     window.pet = p;
     return p;
   }

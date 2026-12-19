@@ -18,7 +18,7 @@ CyberPet.start({
   R: 150, CY: 292,
 
   draw(g) {
-    const { ctx, R, cx, cy, s, sx, sy, yaw, pitch, closure, softEllipse, proj } = g;
+    const { ctx, R, cx, cy, s, sx, sy, pitch, closure, softEllipse, proj } = g;
     const rx = R * sx, ry = R * sy;
 
     ctx.beginPath(); ctx.ellipse(cx, cy, rx, ry, 0, 0, TAU);
@@ -31,6 +31,8 @@ CyberPet.start({
     // capsule (pill) eyes: straight sides, fully round ends
     const open = 1 - closure;
     for (const side of [-1, 1]) {
+      const eye = g.eyes[side < 0 ? 0 : 1];          // each eye has its own lag (overlap)
+      const yaw = eye.yaw;
       const p = proj(side * .3, 0, yaw, pitch, cx, cy, rx, ry);
       if (p.z <= 0 || p.fx < .03) continue;
       const ew = 13 * p.fx;                           // half-width
@@ -38,7 +40,7 @@ CyberPet.start({
       const ery = Math.max(eh * open, 3);
       const oy = -(eh - ery);                         // the lid comes down from the top, the bottom stays
       ctx.save();
-      ctx.translate(p.x, p.y - oy);
+      ctx.translate(p.x, p.y - oy + eye.dy);
       ctx.beginPath(); ctx.roundRect(-ew, -ery, ew * 2, ery * 2, Math.min(ew, ery));
       const eg = ctx.createLinearGradient(0, oy - eh, 0, oy + eh);
       eg.addColorStop(0, '#2b3150'); eg.addColorStop(.6, '#141729'); eg.addColorStop(1, '#0a0c18');

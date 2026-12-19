@@ -63,14 +63,14 @@ function drawEar(side, cx, cy, rx, ry, hyaw, hpitch) {
   return p;
 }
 
-function drawEye(side, cx, cy, rx, ry, yaw, pitch, s, closure) {
+function drawEye(side, cx, cy, rx, ry, yaw, pitch, s, closure, dy) {
   const p = proj(side * .35, -.07, yaw, pitch, cx, cy, rx, ry);
   if (p.z <= 0 || p.fx < .02) return;
   const ew = 16.5 * p.fx;
   const eh = 25.5 * p.fy * (1 + s * 1.3);
   const cover = clamp(lid.x + (1 - lid.x) * closure, 0, 1);   // share of the eye hidden by the upper lid
   ctx.save();
-  ctx.translate(p.x, p.y);
+  ctx.translate(p.x, p.y + dy);
   if (cover > .93) {                                         // closed: a thin line at the bottom
     ctx.beginPath(); ctx.ellipse(0, eh - 3, ew * .95, 2.6, 0, 0, TAU);
     ctx.fillStyle = '#141729'; ctx.fill();
@@ -179,7 +179,7 @@ CyberPet.start({
 
   draw(g) {
     ({ ctx, softEllipse, proj } = g);
-    const { cx, cy, s, sx, sy, yaw, pitch, hyaw, hpitch, closure } = g;
+    const { cx, cy, s, sx, sy, pitch, hyaw, hpitch, closure, eyes } = g;
     const rx = R * 1.04 * sx, ry = R * .95 * sy;
 
     const earBase = [drawEar(-1, cx, cy, rx, ry, hyaw, hpitch), drawEar(1, cx, cy, rx, ry, hyaw, hpitch)];   // behind the head
@@ -200,8 +200,8 @@ CyberPet.start({
     headPath(cx, cy, rx, ry);
     ctx.save();
     ctx.clip();
-    drawEye(-1, cx, cy, rx, ry, yaw, pitch, s, closure);
-    drawEye(1, cx, cy, rx, ry, yaw, pitch, s, closure);
+    drawEye(-1, cx, cy, rx, ry, eyes[0].yaw, pitch, s, closure, eyes[0].dy);   // each eye lags on its own
+    drawEye(1, cx, cy, rx, ry, eyes[1].yaw, pitch, s, closure, eyes[1].dy);
     // specular highlight (fixed to the light)
     softEllipse(cx - rx * .42, cy - ry * .56, rx * .28, ry * .16, -.55, [[0, 'rgba(255,255,255,.9)'], [.5, 'rgba(255,255,255,.4)'], [1, 'rgba(255,255,255,0)']]);
     softEllipse(cx - rx * .5, cy - ry * .6, rx * .06, ry * .04, -.55, [[0, 'rgba(255,255,255,1)'], [1, 'rgba(255,255,255,0)']]);
