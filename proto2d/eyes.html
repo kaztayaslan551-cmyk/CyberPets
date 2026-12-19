@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CyberPets — варианты глаз для «думает»</title>
+<style>
+  :root { color-scheme: dark; }
+  body { margin: 0; background: #08090d; color: #d6dbec; font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  header { max-width: 1180px; margin: 0 auto; padding: 20px 20px 4px; display: flex; gap: 16px; align-items: baseline; flex-wrap: wrap; }
+  h1 { font-size: 18px; margin: 0; }
+  header p { margin: 0; color: #8a91a8; flex: 1; }
+  button { background: #1d2133; color: #dfe3f2; border: 1px solid #2c3247; border-radius: 8px; padding: 6px 11px; font: inherit; cursor: pointer; }
+  button.on { background: #34407a; border-color: #5664a0; }
+  .grid { max-width: 1180px; margin: 0 auto; padding: 12px 20px 24px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+  .cell { background: #0f111a; border: 1px solid #1f2335; border-radius: 12px; overflow: hidden; }
+  canvas { width: 100%; aspect-ratio: 36 / 26; display: block; }
+  .cap { padding: 10px 14px 12px; }
+  .cap b { color: #fff; }
+  .cap span { color: #8a91a8; display: block; margin-top: 2px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Варианты глаз для «думает»</h1>
+  <p>Каждая карточка по кругу: обычные глаза → форма → обратно. Выберите номера, которые нравятся.</p>
+  <button id="slow">Замедлить ×0.25</button>
+</header>
+<div class="grid" id="grid"></div>
+<script>
+"use strict";
+const TAU = Math.PI * 2, CW = 360, CH = 260, R = 108;
+const ease = t => t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+const easeOut = t => 1 - Math.pow(1 - t, 3);
+const lin = t => t;
+
+// one eye: w/h = half sizes, top/bot = share cut by the upper/lower lid, curve = lower lid bulging up,
+// slope = upper lid tilt (inner corner lower), gx/gy = gaze offset in px
+const N = { w: 11, h: 26, top: 0, bot: 0, curve: 0, slope: 0, gx: 0, gy: 0 };
+const E = o => Object.assign({}, N, o);
+const UPR = { gx: 14, gy: -12 }, UP = { gx: -4, gy: -20 };
+
+// keyframes: [time, left eye, right eye, ease into this frame]
+const VARIANTS = [
+  { title: 'Прищур при чтении', note: 'как сейчас — для сравнения', len: 4.2, frames: [
+    [0, E(UPR), E(UPR)], [.4, E(UPR), E(UPR)],
+    [1.4, E({ ...UPR, top: .3, bot: .18, curve: .38, slope: .05 }), E({ ...UPR, top: .3, bot: .18, curve: .38, slope: .05 }), ease],
+    [3.0, E({ ...UPR, top: .3, bot: .18, curve: .38, slope: .05 }), E({ ...UPR, top: .3, bot: .18, curve: .38, slope: .05 })],
+    [3.2, E(UPR), E(UPR), easeOut], [4.2, E(UPR), E(UPR)] ] },
+  { title: 'Скептичное «хм»', note: 'один глаз щурится, второй чуть приподнят', len: 4.4, frames: [
+    [0, E(UPR), E(UPR)], [.5, E(UPR), E(UPR)],
+    [1.3, E({ gx: 8, gy: -8, top: .36, bot: .2, curve: .42, slope: .08 }), E({ gx: 8, gy: -12, h: 28.5 }), ease],
+    [3.2, E({ gx: 8, gy: -8, top: .36, bot: .2, curve: .42, slope: .08 }), E({ gx: 8, gy: -12, h: 28.5 })],
+    [3.45, E(UPR), E(UPR), easeOut], [4.4, E(UPR), E(UPR)] ] },
+  { title: 'Вверх, поджатый низ', note: '«вспоминаю / прикидываю»', len: 4.4, frames: [
+    [0, E(UPR), E(UPR)], [.5, E(UPR), E(UPR)],
+    [1.3, E({ ...UP, bot: .3 }), E({ ...UP, bot: .3 }), ease],
+    [3.2, E({ ...UP, gx: 2, bot: .3 }), E({ ...UP, gx: 2, bot: .3 }), lin],
+    [3.6, E(UPR), E(UPR), ease], [4.4, E(UPR), E(UPR)] ] },
+  { title: 'Пересчёт', note: 'капсулы на миг сжимаются в точки', len: 3.6, frames: [
+    [0, E(UPR), E(UPR)], [.6, E(UP), E(UP), ease],
+    [.75, E({ ...UP, h: 11 }), E({ ...UP, h: 11 }), ease], [.95, E(UP), E(UP), easeOut],
+    [1.15, E(UP), E(UP)], [1.3, E({ ...UP, h: 11 }), E({ ...UP, h: 11 }), ease], [1.5, E(UP), E(UP), easeOut],
+    [2.6, E(UP), E(UP)], [3.0, E(UPR), E(UPR), ease], [3.6, E(UPR), E(UPR)] ] },
+  { title: 'Мини-догадка', note: 'короткий «поп» вверх — «а, понял!»', len: 3.6, frames: [
+    [0, E(UPR), E(UPR)], [.6, E(UPR), E(UPR)],
+    [.75, E({ ...UP, h: 23, w: 11.5 }), E({ ...UP, h: 23, w: 11.5 }), ease],          // tiny anticipation
+    [.92, E({ ...UP, h: 31, w: 10.2, gy: -24 }), E({ ...UP, h: 31, w: 10.2, gy: -24 }), easeOut],
+    [1.1, E({ ...UP, h: 25, w: 11.2 }), E({ ...UP, h: 25, w: 11.2 }), ease],
+    [1.25, E({ ...UP, h: 27.5 }), E({ ...UP, h: 27.5 }), ease], [1.45, E(UP), E(UP), ease],
+    [2.4, E(UP), E(UP)], [2.8, E(UPR), E(UPR), ease], [3.6, E(UPR), E(UPR)] ] },
+  { title: 'Вверх, полуприкрытые', note: 'спокойно обдумывает', len: 4.8, frames: [
+    [0, E(UPR), E(UPR)], [.5, E(UPR), E(UPR)],
+    [1.6, E({ ...UP, top: .42 }), E({ ...UP, top: .42 }), ease],
+    [3.6, E({ ...UP, gx: 3, top: .42 }), E({ ...UP, gx: 3, top: .42 }), lin],
+    [3.85, E(UPR), E(UPR), easeOut], [4.8, E(UPR), E(UPR)] ] },
+];
+
+function sample(v, t) {
+  const f = v.frames;
+  let i = 1;
+  while (i < f.length && f[i][0] <= t) i++;
+  if (i >= f.length) return [f[f.length - 1][1], f[f.length - 1][2]];
+  const a = f[i - 1], b = f[i], k = (b[3] || ease)((t - a[0]) / (b[0] - a[0]));
+  const mix = (p, q) => { const o = {}; for (const key in N) o[key] = p[key] + (q[key] - p[key]) * k; return o; };
+  return [mix(a[1], b[1]), mix(a[2], b[2])];
+}
+
+function drawEye(ctx, x, y, e, side) {
+  const { w, h } = e;
+  ctx.save(); ctx.translate(x + e.gx, y + e.gy);
+  const x0 = -w - 3, x1 = w + 3, top = -h + 2 * h * e.top, bot = h - 2 * h * e.bot, sl = -side * e.slope;
+  ctx.beginPath();
+  ctx.moveTo(x0, top + sl * x0); ctx.lineTo(x1, top + sl * x1);
+  ctx.lineTo(x1, bot); ctx.quadraticCurveTo(0, bot - h * e.curve, x0, bot); ctx.closePath();
+  ctx.clip();
+  ctx.beginPath(); ctx.roundRect(-w, -h, w * 2, h * 2, Math.min(w, h));
+  const g = ctx.createLinearGradient(0, -h, 0, h);
+  g.addColorStop(0, '#2b3150'); g.addColorStop(.6, '#141729'); g.addColorStop(1, '#0a0c18');
+  ctx.fillStyle = g; ctx.fill();
+  ctx.restore();
+}
+
+function drawBall(ctx, t, eyes) {
+  const bg = ctx.createRadialGradient(CW / 2, CH * .45, 0, CW / 2, CH / 2, CW * .7);
+  bg.addColorStop(0, '#141829'); bg.addColorStop(1, '#030409');
+  ctx.fillStyle = bg; ctx.fillRect(0, 0, CW, CH);
+  const br = Math.sin(t * TAU / 3.9) * .012, cx = CW / 2, cy = CH / 2 + 4, rx = R * (1 - br), ry = R * (1 + br);
+  ctx.save();
+  ctx.beginPath(); ctx.ellipse(cx, cy, rx, ry, 0, 0, TAU); ctx.clip();
+  const g = ctx.createRadialGradient(cx - rx * .38, cy - ry * .48, 0, cx - rx * .1, cy - ry * .1, R * 1.45);
+  g.addColorStop(0, '#fff'); g.addColorStop(.38, '#f6f7fc'); g.addColorStop(.68, '#dfe3ef'); g.addColorStop(.88, '#bcc3d8'); g.addColorStop(1, '#a3abc4');
+  ctx.fillStyle = g; ctx.fillRect(cx - rx, cy - ry, rx * 2, ry * 2);
+  drawEye(ctx, cx - 34, cy, eyes[0], -1);
+  drawEye(ctx, cx + 34, cy, eyes[1], 1);
+  ctx.restore();
+}
+
+const cells = VARIANTS.map((v, i) => {
+  const cell = document.createElement('div'); cell.className = 'cell';
+  const c = document.createElement('canvas'); c.width = CW * 2; c.height = CH * 2;
+  const cap = document.createElement('div'); cap.className = 'cap';
+  cap.innerHTML = `<b>${i + 1} · ${v.title}</b><span>${v.note}</span>`;
+  cell.append(c, cap); document.getElementById('grid').appendChild(cell);
+  const ctx = c.getContext('2d'); ctx.scale(2, 2);
+  return { v, ctx };
+});
+
+let speed = 1, T = 0, last = performance.now();
+document.getElementById('slow').onclick = e => { speed = speed === 1 ? .25 : 1; e.target.classList.toggle('on', speed !== 1); };
+function frame(now) {
+  T += Math.min(.05, (now - last) / 1000) * speed; last = now;
+  for (const { v, ctx } of cells) drawBall(ctx, T, sample(v, T % v.len));
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+window.__eyes = { sample, VARIANTS, cells, drawBall, setT: t => { T = t; } };
+</script>
+</body>
+</html>
