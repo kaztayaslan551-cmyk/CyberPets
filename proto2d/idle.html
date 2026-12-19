@@ -291,39 +291,31 @@ function draw() {
 
   // ---- face ----
   const yaw = lookX.x * .5 + spinAngle(0), pitch = lookY.x * .36;
-  const hyaw = headX.x * .5 + spinAngle(.05), hpitch = headY.x * .36;   // cheeks lag the eyes a touch
 
-  for (const side of [-1, 1]) {
-    const p = proj(side * .64, .3, hyaw, hpitch, cx, cy, rx, ry);
-    if (p.z <= 0) continue;
-    const a = Math.min(1, p.z * 1.4);
-    softEllipse(p.x, p.y, 27 * p.fx + .5, 14 * p.fy, 0, [[0, `rgba(255,135,160,${.62 * a})`], [.55, `rgba(255,150,175,${.28 * a})`], [1, 'rgba(255,160,180,0)']]);
-  }
-
+  // capsule (pill) eyes: straight sides, fully round ends
   const closure = blinkClosure();
   const open = 1 - closure;
   for (const side of [-1, 1]) {
-    const p = proj(side * .33, .02, yaw, pitch, cx, cy, rx, ry);
-    if (p.z <= 0 || p.fx < .02) continue;
-    const ew = 17.5 * p.fx;
-    const eh = 27 * p.fy * (1 + s * 1.3);
-    const ery = Math.max(eh * open, 2.6);
-    const ey = p.y + (eh - ery) * .55;              // upper lid comes down, bottom stays
+    const p = proj(side * .3, 0, yaw, pitch, cx, cy, rx, ry);
+    if (p.z <= 0 || p.fx < .03) continue;
+    const ew = 13 * p.fx;                           // half-width
+    const eh = 31 * p.fy * (1 + s * 1.3);           // half-height
+    const ery = Math.max(eh * open, 3);
+    const oy = -(eh - ery);                         // the lid comes down from the top, the bottom stays
     ctx.save();
-    ctx.translate(p.x, ey);
-    ctx.beginPath(); ctx.ellipse(0, 0, ew, ery, 0, 0, TAU);
-    const eg = ctx.createLinearGradient(0, -eh, 0, eh);
+    ctx.translate(p.x, p.y - oy);
+    ctx.beginPath(); ctx.roundRect(-ew, -ery, ew * 2, ery * 2, Math.min(ew, ery));
+    const eg = ctx.createLinearGradient(0, oy - eh, 0, oy + eh);
     eg.addColorStop(0, '#2b3150'); eg.addColorStop(.6, '#141729'); eg.addColorStop(1, '#0a0c18');
     ctx.fillStyle = eg; ctx.fill();
-    if (open > .25) {
-      ctx.clip();
-      const oy = -(eh - ery) * .55;               // highlights stay in place, the lid covers them
-      const shift = Math.sin(yaw) * 4;
-      ctx.fillStyle = 'rgba(255,255,255,.95)';
-      ctx.beginPath(); ctx.ellipse(-ew * .28 - shift, oy - eh * .38, ew * .36, eh * .24, -.3, 0, TAU); ctx.fill();
-      ctx.fillStyle = 'rgba(255,255,255,.7)';
-      ctx.beginPath(); ctx.arc(ew * .3 - shift * .75, oy + eh * .3, ew * .15, 0, TAU); ctx.fill();
-      softEllipse(0, oy + eh * .72, ew * .7, eh * .22, 0, [[0, 'rgba(120,150,255,.35)'], [1, 'rgba(120,150,255,0)']]);
+    if (open > .3) {
+      ctx.clip();                                   // highlights stay in place, the lid covers them
+      const shift = Math.sin(yaw) * 3;
+      ctx.fillStyle = 'rgba(255,255,255,.9)';
+      ctx.beginPath(); ctx.ellipse(-ew * .18 - shift, oy - eh * .52, ew * .3, eh * .125, 0, 0, TAU); ctx.fill();
+      ctx.fillStyle = 'rgba(255,255,255,.45)';
+      ctx.beginPath(); ctx.arc(ew * .25 - shift * .75, oy + eh * .4, ew * .12, 0, TAU); ctx.fill();
+      softEllipse(0, oy + eh * .82, ew * .75, eh * .16, 0, [[0, 'rgba(120,150,255,.28)'], [1, 'rgba(120,150,255,0)']]);
     }
     ctx.restore();
   }
