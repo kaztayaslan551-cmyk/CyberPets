@@ -176,6 +176,7 @@
       sl.i++;
       if (st.end) {
         p.selfLook = null; p.nextGaze = T + .05;
+        p.settleUntil = T + .9;                        // glide back first; crisp reading saccades only once there
         if (Math.random() < .6) startBlink('quick');
         if (p.mood.attention === 'thinking') { p.readPhase = 'scan'; p.readUntil = T + rand(1.5, 3); p.readStep = 0; }
         return;
@@ -194,6 +195,8 @@
         if (p.selfLook) { p.micro = { x: 0, y: 0 }; p.nextMicro = T + .3; }
         else if (p.concK.x > .5 && p.readPhase === 'ponder') {   // making sense of it: the gaze is fixed
           p.micro = { x: 0, y: 0 }; p.nextMicro = T + .5;
+        } else if (p.concK.x > .5 && T < (p.settleUntil || 0)) {   // gliding back to the text: no word steps yet
+          p.micro = { x: 0, y: 0 }; p.nextMicro = p.settleUntil;
         } else if (p.concK.x > .5) {                  // "reading": small steps along a line, then back to its start
           p.readStep++;
           if (p.readStep > 5) { p.readStep = 0; p.readLine = (p.readLine + 1) % 3; }
@@ -341,8 +344,9 @@
 
       // reading: crisp saccades — the eyes jump to the next word in ~40 ms and hold still (fixation), instead of
       // gliding; that stop-and-go is what makes it read as "reading"
-      const crisp = thinking && p.readPhase !== 'ponder' && p.concK.x > .5;
-      const lk = crisp ? 9000 : 520, ld = crisp ? 1.4 * Math.sqrt(9000) : 40;   // ~30 ms jumps, then still
+      const settling = T < (p.settleUntil || 0);
+      const crisp = thinking && p.readPhase !== 'ponder' && p.concK.x > .5 && !settling;
+      const lk = crisp ? 9000 : settling ? 150 : 520, ld = crisp ? 1.4 * Math.sqrt(9000) : settling ? 2 * Math.sqrt(150) : 40;   // ~30 ms jumps, then still
       spring(p.lookX, p.gaze.x + p.micro.x, lk, ld, dt);
       spring(p.lookY, gy + p.micro.y, lk, ld, dt);
       const sway = Math.sin(T * .55) * .05 + Math.sin(T * .23 + 1) * .03;
