@@ -182,9 +182,16 @@
         p.readPhase = 'read'; p.readUntil = T + rand(3.5, 7);
       }
       p.wasThinking = thinking;
-      if (thinking && T > p.readUntil) {             // reading (squint) <-> pondering (idle eyes, "making sense of it")
-        if (p.readPhase === 'read') { p.readPhase = 'ponder'; p.readUntil = T + rand(1.3, 2.8); if (Math.random() < .5) startBlink('slow'); }
-        else { p.readPhase = 'read'; p.readUntil = T + rand(3.5, 7.5); p.readStep = 0; }
+      // read = reading with a squint, scan = reading with normal eyes, ponder = normal eyes, still, "making sense of it"
+      if (thinking && T > p.readUntil) {
+        const r = Math.random();
+        if (p.readPhase === 'read') {
+          if (r < .6) { p.readPhase = 'ponder'; p.readUntil = T + rand(1.3, 2.6); if (Math.random() < .5) startBlink('slow'); }
+          else { p.readPhase = 'scan'; p.readUntil = T + rand(2.5, 5); }
+        } else if (p.readPhase === 'ponder') {
+          if (r < .6) { p.readPhase = 'scan'; p.readUntil = T + rand(2.5, 5); } else { p.readPhase = 'read'; p.readUntil = T + rand(3.5, 7.5); }
+          p.readStep = 0;
+        } else { p.readPhase = 'read'; p.readUntil = T + rand(3.5, 7.5); }
       }
       if (thinking && T > p.nextThinkVar && act.phase === 'idle') {
         const r = Math.random();
@@ -195,7 +202,9 @@
       }
       spring(p.concK, thinking ? 1 : 0, 14, 7, dt);
       const reading = thinking && p.readPhase === 'read' && T > p.turnUntil;
-      spring(p.squint, (reading ? 1 : 0) + (T < p.hmmUntil ? .35 : 0), 26, 8.5, dt);
+      const sqT = (reading ? 1 : 0) + (T < p.hmmUntil ? .35 : 0);
+      if (sqT < p.squint.x) spring(p.squint, sqT, 260, 25, dt);   // out of a squint: a quick snap back to normal eyes
+      else spring(p.squint, sqT, 26, 8.5, dt);                    // into it: slowly
       spring(p.tilt, thinking && T < p.tiltUntil ? p.tiltDir * .11 : 0, 18, 6.5, dt);
       if (p.thinkVis.x > .6 && T > p.nextAbsorb) spawnAbsorb();
       // random boosts / spins only when calm; a queued celebration goes first
@@ -374,15 +383,17 @@
     // holds again... The three rings do it out of sync; a shared slow precession and small "sympathetic"
     // nudges make them read as one process.
     const RINGS = [
-      { rad: 1.24, flow: 1.1, h0: 185, h1: 265, ph: 0 },
-      { rad: 1.33, flow: -.85, h0: 320, h1: 400, ph: 2.1 },
-      { rad: 1.41, flow: 1.3, h0: 205, h1: 325, ph: 4.2 },
+      { rad: 1.24, flow: 1.8, h0: 185, h1: 265, ph: 0 },      // flow: default spin speed of the light along the ring
+      { rad: 1.33, flow: -1.5, h0: 320, h1: 400, ph: 2.1 },
+      { rad: 1.41, flow: 2.1, h0: 205, h1: 325, ph: 4.2 },
     ];
     const angDiff = (a, b) => ((a - b + Math.PI) % TAU + TAU) % TAU - Math.PI;
     [-.95, .25, 1.35].forEach((base, i) => {          // spread out, but not evenly
       const rg = RINGS[i];
       rg.node = S(base + rand(-.3, .3)); rg.incl = S(Math.random() < .5 ? rand(1.05, 1.3) : rand(1.84, 2.1)); rg.yaw = S(rand(-.6, .6));
       rg.tNode = rg.node.x; rg.tIncl = rg.incl.x; rg.tYaw = rg.yaw.x; rg.next = rand(.8, 3.8);
+      rg.spd = S(rg.flow); rg.tSpd = rg.flow; rg.kSpd = 3; rg.phase = rand(0, TAU);
+      rg.glow = S(0); rg.tGlow = 0; rg.seq = []; rg.nextSpd = rand(3, 12);
     });
     function updateRings(dt) {
       const T = p.T;
@@ -399,6 +410,22 @@
         spring(rg.node, rg.tNode, 7, 3.8, dt);
         spring(rg.incl, rg.tIncl, 9, 3.0, dt);       // underdamped: a small overshoot when the swing stops
         spring(rg.yaw, rg.tYaw, 6, 3.3, dt);
+
+        // spin: now and then a short burst (faster + uneven glow), or slow down, stop and turn the other way
+        if (T > rg.nextSpd && !rg.seq.length) {
+          const dir = Math.sign(rg.tSpd) || 1, base = Math.abs(rg.flow);
+          if (Math.random() < .55) {
+            const dur = rand(1, 2.2);
+            rg.seq.push({ at: T, spd: dir * base * rand(2.8, 3.6), glow: 1, k: 6 }, { at: T + dur, spd: dir * base, glow: 0, k: 3 });
+          } else {
+            rg.seq.push({ at: T, spd: 0, glow: 0, k: 2.2 }, { at: T + rand(1.4, 2.2), spd: -dir * base, glow: 0, k: 2.5 });
+          }
+          rg.nextSpd = T + rand(7, 15);
+        }
+        while (rg.seq.length && rg.seq[0].at <= T) { const e = rg.seq.shift(); rg.tSpd = e.spd; rg.tGlow = e.glow; rg.kSpd = e.k; }
+        spring(rg.spd, rg.tSpd, rg.kSpd, 2 * Math.sqrt(rg.kSpd) * .9, dt);
+        spring(rg.glow, rg.tGlow, 5, 4, dt);
+        rg.phase += rg.spd.x * dt;
       }
     }
     function ringPoint(rg, a) {                       // point of a ring in units of its radius; z > 0 = in front
@@ -424,15 +451,18 @@
           const q = ringPoint(rg, a1);
           const zm = (prev.z + q.z) / 2;
           if ((zm >= 0) === front) {
-            const fa = am - t * rg.flow;                  // the gap pattern travels along the ring
+            const fa = am - rg.phase;                     // the gap pattern travels along the ring
             const d = Math.sin(3 * fa + rg.ph) + .6 * Math.sin(7 * fa - t * .9 + rg.ph * 2) + .35 * Math.sin(13 * fa + t * 1.7);
             if (d > -.75) {                               // ~80 % of the ring is drawn, the rest are gaps
-              const hue = ringHue(rg, am), depth = .55 + .45 * zm, al = vis * depth;
+              const hue = ringHue(rg, am), depth = .55 + .45 * zm;
+              // during a burst the ring glows unevenly: bright patches running along it, flickering
+              const un = clamp(rg.glow.x, 0, 1) * clamp((.5 + .5 * Math.sin(5 * am - t * 6 + rg.ph * 3)) * (.65 + .35 * Math.sin(t * 13 + am * 11)), 0, 1);
+              const al = vis * depth * (1 + 1.3 * un);
               const x0 = cx + prev.x * rad, y0 = cy + prev.y * rad, x1 = cx + q.x * rad, y1 = cy + q.y * rad;
               if (d > -.25) {                             // a solid stretch of line, with a soft glow
-                ctx.strokeStyle = `hsla(${hue},95%,66%,${.16 * al})`; ctx.lineWidth = 9 * depth;
+                ctx.strokeStyle = `hsla(${hue},95%,${66 + 14 * un}%,${.16 * al * (1 + 1.5 * un)})`; ctx.lineWidth = 9 * depth * (1 + .8 * un);
                 ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
-                ctx.strokeStyle = `hsla(${hue},100%,70%,${.92 * al})`; ctx.lineWidth = 3.3 * depth;
+                ctx.strokeStyle = `hsla(${hue},100%,${70 + 18 * un}%,${Math.min(1, .92 * al)})`; ctx.lineWidth = 3.3 * depth * (1 + .35 * un);
                 ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
               } else {                                    // ... that breaks up into particles
                 const sz = (1.1 + 3.4 * (d + .75) * 2) * depth;
@@ -478,7 +508,7 @@
         p.absorb.push({ sx, sy, tx: sx * k, ty: sy * k, hue: ringHue(rg, a), t: 0, life: rand(.6, .9), bend: rand(-.15, .15) });
         break;
       }
-      p.nextAbsorb = p.T + rand(.12, .3);
+      p.nextAbsorb = p.T + rand(.12, .3) / (1 + RINGS.reduce((s, rg) => s + rg.glow.x, 0));   // bursts feed the head more
     }
     function updateAbsorb(dt) {
       for (const f of p.absorb) {
