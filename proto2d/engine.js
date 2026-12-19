@@ -12,6 +12,7 @@
   const W = 1024, H = 600, TAU = Math.PI * 2;
   const rand = (a, b) => a + Math.random() * (b - a);
   const pick = a => a[Math.floor(Math.random() * a.length)];
+  const PONDER_EVERY = [2, 3, 3, 4, 4, 5];   // thinking: pondering comes after this many reading segments (random pick)
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   const easeIn = t => t * t;
   const easeOut = t => 1 - (1 - t) * (1 - t) * (1 - t);
@@ -181,7 +182,7 @@
       const thinking = on && m.attention === 'thinking';
       if (thinking && !p.wasThinking) {
         p.thinkSide = Math.random() < .5 ? -1 : 1; p.nextGaze = T; p.nextThinkVar = T + rand(12, 22);
-        p.readPhase = 'read'; p.readUntil = T + rand(2.5, 6.5); p.segLeft = pick([1, 2, 2, 2, 3, 3]);
+        p.readPhase = 'read'; p.readUntil = T + rand(2.5, 6.5); p.segLeft = pick(PONDER_EVERY);
       }
       p.wasThinking = thinking;
       // Reading comes in segments: 'read' (with a squint) and 'scan' (normal eyes), in a loose random order and with
@@ -193,7 +194,7 @@
         if (p.readPhase === 'ponder') {
           p.readPhase = r < .55 ? 'read' : 'scan';
           p.readUntil = T + (p.readPhase === 'read' ? rand(2.5, 6.5) : rand(2, 5));
-          p.segLeft = pick([1, 2, 2, 2, 3, 3]); p.readStep = 0;
+          p.segLeft = pick(PONDER_EVERY); p.readStep = 0;
           startBlink('quick', true); p.nextGaze = T + .05;          // back to the reading spot
         } else if (--p.segLeft <= 0) {
           p.readPhase = 'ponder'; p.readUntil = T + rand(1.6, 2.8);
