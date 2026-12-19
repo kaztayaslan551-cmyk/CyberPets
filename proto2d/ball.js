@@ -17,6 +17,17 @@ window.BallPet = {
     ctx.clip();
     ctx.fillStyle = g.whiteFur(cx, cy, rx, ry, R * 1.45);
     ctx.fillRect(cx - rx - 4, cy - ry - 4, rx * 2 + 8, ry * 2 + 8);
+    // PC load: warm orange light from the core. Grows with load; near the maximum almost the whole ball glows.
+    // Drawn under the shading, so the ball keeps its volume; a hot pale centre, orange towards the rim.
+    const heat = g.heat || 0;
+    if (heat > .01) {
+      const fl = .95 + .03 * Math.sin(g.p.T * 2.3) + .02 * Math.sin(g.p.T * 5.1);   // barely alive, no flicker
+      const ox = cx + rx * .04, oy = cy + ry * .1, r = R * (.35 + 1.05 * Math.pow(heat, .8));
+      const a = Math.min(1, heat * 1.15) * fl;
+      softEllipse(ox, oy, r * sx, r * sy, 0, [[0, `rgba(255,214,150,${.9 * a})`], [.3, `rgba(255,158,72,${.82 * a})`],
+        [.65, `rgba(250,118,48,${.55 * a})`], [1, 'rgba(240,100,40,0)']]);
+      softEllipse(ox, oy, r * .35 * sx, r * .35 * sy, 0, [[0, `rgba(255,246,220,${.55 * a})`], [1, 'rgba(255,230,180,0)']]);
+    }
     g.bodyShading(cx, cy, rx, ry);
 
     // capsule (pill) eyes: straight sides, fully round ends
