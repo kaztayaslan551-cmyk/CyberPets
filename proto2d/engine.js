@@ -382,7 +382,7 @@
     // ---------- mood input (called by the simulator / firmware glue) ----------
     p.setMood = mood => Object.assign(p.mood, mood);
     p.trigger = ev => {
-      if (ev.type === 'selfLook') { if (!p.selfLook && p.mood.power === 'on') { p.act.phase = 'idle'; startSelfLook(p.T); } }
+      if (ev.type === 'selfLook') { if (!p.selfLook && p.mood.power === 'on') startSelfLook(p.T); }
       else if (ev.type === 'waitIntro') p.knocks.push(p.T + .05, p.T + .33);
       else if (ev.type === 'waitNod') p.knocks.push(p.T + .05);
       else if (ev.type === 'waitNudge') p.knocks.push(p.T + .05, p.T + .33, p.T + .61);
