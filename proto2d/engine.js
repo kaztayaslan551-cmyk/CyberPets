@@ -81,7 +81,7 @@
       // what the pet should show — set from outside (brain.js) via p.setMood / p.trigger
       mood: { attention: 'idle', thinkCount: 0, heat: 0, power: 'on' },
       thinkVis: S(), waitK: S(), sleepK: S(), offK: S(), crashK: S(), heatK: S(), zoom: S(1),
-      breathPh: 0, knocks: [], fx: [], nextSweat: 0, nextZ: 0, celebrateQueued: 0,
+      breathPh: 0, knocks: [], fx: [], nextZ: 0, celebrateQueued: 0,
       // thinking: concentration (concK), squint, head tilt, reading pattern, variations, absorbed particles
       concK: S(), squint: S(), tilt: S(), thinkSide: 1, readStep: 0, readLine: 0,
       nextThinkVar: 0, tiltUntil: 0, tiltDir: 1, hmmUntil: 0, wasThinking: false,
@@ -248,7 +248,7 @@
       // random boosts / spins only when calm; a queued celebration goes first
       if (act.phase === 'idle' && on && p.celebrateQueued) { startAction(true); p.celebrateQueued = 0; }
       if (T > p.nextAction && act.phase === 'idle') {
-        if (on && m.attention === 'idle' && m.heat < .6) startAction(Math.random() < .4); else p.nextAction = T + rand(5, 9);
+        if (on && m.attention === 'idle') startAction(Math.random() < .4); else p.nextAction = T + rand(5, 9);
       }
 
       // mood blends (springs, so every state flows into every other)
@@ -276,7 +276,7 @@
         gy = -.45;                                    // glance up before the boost
         if (k >= 1) {
           act.phase = 'boost'; act.t0 = T;
-          p.lift.v -= 470 * (1 - .25 * heat);         // a loaded pet jumps lower
+          p.lift.v -= 470;
           p.squash.v += 3.2;
           p.eyes.forEach((e, i) => { e.dy.v += 470 * EYE[i].g; });   // the jerk leaves the eyes behind
           if (ch.onBoost) ch.onBoost(p);
@@ -289,11 +289,11 @@
       }
 
       // breathing: slightly faster inhale, slower exhale; faster and deeper when hot, slow and deep asleep
-      const period = (3.9 - .8 * heat) * (1 - sleepK) + 6 * sleepK;   // load: a bit faster
+      const period = 3.9 * (1 - sleepK) + 6 * sleepK;
       p.breathPh = (p.breathPh + dt / period) % 1;
       const ph = p.breathPh;
       const br = ph < .42 ? easeInOut(ph / .42) : 1 - easeInOut((ph - .42) / .58);
-      const breath = (br - .5) * ch.breath * (1 + .3 * heat) * (1 + .5 * sleepK);
+      const breath = (br - .5) * ch.breath * (1 + .5 * sleepK);
 
       // hover: slow, non-repeating drift (sum of incommensurate sines); calmer asleep, lower when asleep / off
       const calm = 1 - .6 * sleepK;
@@ -320,6 +320,7 @@
       spring(p.squash, breath + sExtra + sVel, 230, 7.5, dt);
       spring(p.zoom, 1 + .1 * waitK - .15 * offK, 120, 14, dt);
       updateFx(dt, heat, sleepK);
+      updateEmbers(dt, heat);
       updateAbsorb(dt);
       updateRings(dt);
       updateHud(dt);
@@ -362,7 +363,7 @@
       }
     };
 
-    // ---------- effects: sweat, celebration sparkles, sleep bubbles ----------
+    // ---------- effects: celebration sparkles, sleep bubbles ----------
     function burst(n) {
       for (let i = 0; i < n; i++) {
         const a = rand(0, TAU), v = rand(170, 330);
@@ -370,14 +371,6 @@
       }
     }
     function updateFx(dt, heat, sleepK) {
-      // load (level 1): light sweat. A drop beads up on the forehead / temples (it sits on the face, so it turns with
-      // the head), holds a moment, slides down along the head speeding up, and drips off. At most 3 at a time.
-      if (heat > .25 && p.T > p.nextSweat && p.fx.filter(f => f.kind === 'sweat').length < 3) {
-        const side = Math.random() < .5 ? -1 : 1;
-        p.fx.push({ kind: 'sweat', th: side * rand(.3, .75), ph: rand(-.78, -.5), t: 0, hold: rand(.6, 1.5), v: 0,
-                    fall: false, r: rand(3.6, 5.4) * R / 150, life: 20 });
-        p.nextSweat = p.T + rand(1.3, 2.8) / (.2 + (heat - .25) / .75);
-      }
       if (sleepK > .7 && p.T > p.nextZ) {
         p.fx.push({ kind: 'z', x: p.x + R * .55, y: p.y - R * .75, t: 0, life: 3.2, r: rand(4, 7), ph: rand(0, TAU) });
         p.nextZ = p.T + rand(1.1, 1.8);
@@ -386,14 +379,6 @@
         f.t += dt;
         if (f.kind === 'spark') { f.vx *= Math.exp(-2.6 * dt); f.vy = f.vy * Math.exp(-2.6 * dt) + 90 * dt; f.x += f.vx * dt; f.y += f.vy * dt; }
         else if (f.kind === 'z') { f.y -= 22 * dt; f.x += Math.sin(p.T * 1.7 + f.ph) * 8 * dt; }
-        else if (f.kind === 'sweat') {
-          if (!f.fall) {
-            if (f.t > f.hold) {                       // slides down the head, speeding up, drifting a bit outwards
-              f.v += .9 * dt; f.ph += f.v * dt; f.th += Math.sign(f.th) * f.v * .25 * dt;
-              if (f.ph > .62) f.detach = true;        // the draw pass turns it into a falling drop (needs screen coords)
-            }
-          } else { f.ft += dt; f.vy += 900 * dt; f.x += f.vx * dt; f.y += f.vy * dt; if (f.ft > .6) f.t = f.life; }
-        }
       }
       p.fx = p.fx.filter(f => f.t < f.life);
     }
@@ -408,33 +393,6 @@
           ctx.strokeStyle = `rgba(200,212,255,${a})`; ctx.lineWidth = 1.6;
           ctx.beginPath(); ctx.arc(f.x, f.y, f.r * (1 + f.t * .25), 0, TAU); ctx.stroke();
         }
-      }
-    }
-    function drawSweat(cx, cy, rx, ry, hyaw, hpitch) {
-      for (const f of p.fx) {
-        if (f.kind !== 'sweat') continue;
-        let x, y, a = 1, grow = 1, stretch = 1, rot = 0;
-        if (!f.fall) {
-          const q = proj(f.th, f.ph, hyaw, hpitch, cx, cy, rx, ry, .99);
-          if (q.z <= .05) continue;                   // round the back of the head: hidden
-          x = q.x; y = q.y;
-          grow = clamp(f.t / .45, 0, 1);              // beads up
-          stretch = 1 + Math.min(.5, f.v * .5);       // longer while it runs
-          rot = -Math.sign(f.th) * .25 * Math.min(1, f.v);   // follows the curve of the head
-          if (f.detach) { f.fall = true; f.x = x; f.y = y; f.vx = Math.sign(f.th) * 30; f.vy = 80; f.ft = 0; }
-        } else { x = f.x; y = f.y; a = 1 - f.ft / .6; stretch = 1.4; }
-        const r = f.r * (.35 + .65 * easeOut(grow));
-        ctx.save(); ctx.translate(x, y); ctx.rotate(rot); ctx.scale(1, stretch); ctx.globalAlpha = a;
-        // glossy teardrop: light blue body, a darker rim so it reads on the white body, a bright highlight
-        ctx.beginPath(); ctx.moveTo(0, -r * 1.6);
-        ctx.bezierCurveTo(r * .85, -r * .3, r * 1.02, r * .95, 0, r);
-        ctx.bezierCurveTo(-r * 1.02, r * .95, -r * .85, -r * .3, 0, -r * 1.6);
-        const g = ctx.createLinearGradient(0, -r * 1.6, 0, r);
-        g.addColorStop(0, 'rgba(205,232,255,.55)'); g.addColorStop(.6, 'rgba(150,200,255,.75)'); g.addColorStop(1, 'rgba(105,165,240,.9)');
-        ctx.fillStyle = g; ctx.fill();
-        ctx.strokeStyle = 'rgba(70,120,190,.55)'; ctx.lineWidth = .9 / stretch; ctx.stroke();
-        ctx.fillStyle = 'rgba(255,255,255,.9)'; ctx.beginPath(); ctx.ellipse(-r * .3, -r * .05, r * .2, r * .3, -.3, 0, TAU); ctx.fill();
-        ctx.restore();
       }
     }
     // ---------- thinking rings: three broken, multicoloured orbits made of light ----------
@@ -689,6 +647,134 @@
       gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(1, 'rgba(0,0,0,.55)');
       g.fillStyle = gr; g.fillRect(0, 0, W, H);
     });
+    // ---------- PC load: a processor far away behind glass, lighting the room ----------
+    // The pet does not react to load. Instead, with load a big processor shows up in the distance behind the pet,
+    // as if behind a glass wall, in warm orange light: the die glows, the room fills with a soft orange light and
+    // small embers drift from the processor towards us. Geometry is a real perspective projection of a flat chip;
+    // the chip itself is drawn once into cached layers (dark body, hot glow), per frame only alpha/flicker change.
+    const CPU = { x: W / 2, y: 236, S: 205, tilt: .8, yaw: .34, f: 900 };
+    function cpuPt(u, v) {                            // chip plane (u, v in -1..1) -> screen, perspective
+      const x = u * CPU.S, y = v * CPU.S;
+      const y1 = y * Math.cos(CPU.tilt), z1 = -y * Math.sin(CPU.tilt);   // top edge tilted away from us
+      const x2 = x * Math.cos(CPU.yaw) + z1 * Math.sin(CPU.yaw), z2 = -x * Math.sin(CPU.yaw) + z1 * Math.cos(CPU.yaw);
+      const k = CPU.f / (CPU.f + z2);
+      return { x: CPU.x + x2 * k, y: CPU.y + y1 * k };
+    }
+    function cpuRect(g, u0, v0, u1, v1) {
+      const a = cpuPt(u0, v0), b = cpuPt(u1, v0), c = cpuPt(u1, v1), d = cpuPt(u0, v1);
+      g.beginPath(); g.moveTo(a.x, a.y); g.lineTo(b.x, b.y); g.lineTo(c.x, c.y); g.lineTo(d.x, d.y); g.closePath();
+    }
+    function cpuLine(g, pts) { g.beginPath(); pts.forEach(([u, v], i) => { const q = cpuPt(u, v); i ? g.lineTo(q.x, q.y) : g.moveTo(q.x, q.y); }); }
+    function blurred(src, px) { return makeLayer(g => { g.setTransform(1, 0, 0, 1, 0, 0); g.filter = `blur(${px * dpr}px)`; g.drawImage(src, 0, 0); }); }
+    const PADS = 15;
+    function eachPad(fn) {                            // contact pads along the four edges
+      for (let i = 0; i < PADS; i++) {
+        const u = -.84 + i * 1.68 / (PADS - 1);
+        fn(u, -.94, 'h'); fn(u, .94, 'h'); fn(-.94, u, 'v'); fn(.94, u, 'v');
+      }
+    }
+    const cpuBody = blurred(makeLayer(g => {
+      cpuRect(g, -1, -1, 1, 1); g.fillStyle = '#140f0b'; g.fill();                    // substrate
+      g.strokeStyle = 'rgba(255,150,80,.35)'; g.lineWidth = 1.5; g.stroke();
+      eachPad((u, v, o) => {                                                          // gold pads
+        o === 'h' ? cpuRect(g, u - .032, v - .045, u + .032, v + .045) : cpuRect(g, u - .045, v - .032, u + .045, v + .032);
+        g.fillStyle = 'rgba(205,140,70,.38)'; g.fill();
+      });
+      for (const [u, v] of [[-.86, -.8], [.8, -.86], [.86, .78], [-.8, .86], [-.86, .3], [.86, -.3]]) {   // tiny SMD parts
+        cpuRect(g, u - .03, v - .018, u + .03, v + .018); g.fillStyle = '#2b2018'; g.fill();
+      }
+      cpuRect(g, -.74, -.74, .74, .74);                                               // heat spreader (metal lid)
+      const a = cpuPt(-.74, -.74), b = cpuPt(.74, .74);
+      const m = g.createLinearGradient(a.x, a.y, b.x, b.y);
+      m.addColorStop(0, '#45362b'); m.addColorStop(.5, '#2a211a'); m.addColorStop(1, '#1a1410');
+      g.fillStyle = m; g.fill();
+      g.strokeStyle = 'rgba(255,195,140,.28)'; g.lineWidth = 1.2; g.stroke();
+      cpuRect(g, -.69, -.69, .69, .69); g.strokeStyle = 'rgba(0,0,0,.35)'; g.lineWidth = 1; g.stroke();   // bevel
+      for (let i = 0; i < 3; i++) { cpuLine(g, [[-.6, .45 + i * .07], [-.6 + (i === 1 ? .5 : .75), .45 + i * .07]]); g.strokeStyle = 'rgba(255,200,150,.12)'; g.lineWidth = 1.4; g.stroke(); }  // engraving
+      cpuRect(g, -.31, -.31, .31, .31); g.strokeStyle = 'rgba(255,170,100,.3)'; g.lineWidth = 1; g.stroke();  // die window
+    }), 2.2);                                         // soft: it is far away, behind glass
+    const cpuHotSharp = makeLayer(g => {
+      const c = cpuPt(0, 0), e = cpuPt(.31, .31);
+      const r = Math.hypot(e.x - c.x, e.y - c.y);
+      cpuRect(g, -.3, -.3, .3, .3);                                                    // the die, glowing
+      const d = g.createRadialGradient(c.x, c.y, 0, c.x, c.y, r * 1.1);
+      d.addColorStop(0, '#fff1c4'); d.addColorStop(.35, '#ffc263'); d.addColorStop(.75, '#ff7a2a'); d.addColorStop(1, '#d9481a');
+      g.fillStyle = d; g.fill();
+      g.strokeStyle = 'rgba(255,245,215,.55)'; g.lineWidth = 1;                        // cores
+      for (const q of [-.15, 0, .15]) { cpuLine(g, [[q, -.28], [q, .28]]); g.stroke(); cpuLine(g, [[-.28, q], [.28, q]]); g.stroke(); }
+      g.strokeStyle = 'rgba(255,150,60,.55)'; g.lineWidth = 1.1;                       // traces from the die to the pads
+      eachPad((u, v, o) => {
+        const s = o === 'h' ? Math.sign(v) : Math.sign(u), w = o === 'h' ? u : v;
+        const inner = Math.max(-.27, Math.min(.27, w * .32));
+        const path = o === 'h' ? [[inner, s * .31], [inner, s * .5], [w, s * .5 + s * (Math.abs(w - inner) * .5)], [w, v - s * .05]]
+                               : [[s * .31, inner], [s * .5, inner], [s * .5 + s * (Math.abs(w - inner) * .5), w], [u - s * .05, w]];
+        cpuLine(g, path); g.stroke();
+      });
+      eachPad((u, v, o) => {                                                           // hot glints on the pads
+        o === 'h' ? cpuRect(g, u - .02, v - .03, u + .02, v + .03) : cpuRect(g, u - .03, v - .02, u + .03, v + .02);
+        g.fillStyle = 'rgba(255,190,110,.6)'; g.fill();
+      });
+    });
+    const cpuHot = blurred(cpuHotSharp, 2), cpuBloom = blurred(cpuHotSharp, 26);
+    // the glass between us and the processor: a cool tint and a few soft diagonal reflections
+    const glass = makeLayer(g => {
+      g.fillStyle = 'rgba(120,150,200,.035)'; g.fillRect(0, 0, W, H);
+      for (const [x, w, a] of [[140, 90, .05], [300, 26, .045], [610, 140, .035], [830, 40, .05]]) {
+        const gr = g.createLinearGradient(x, 0, x + w, 0);
+        gr.addColorStop(0, 'rgba(255,255,255,0)'); gr.addColorStop(.5, `rgba(230,240,255,${a})`); gr.addColorStop(1, 'rgba(255,255,255,0)');
+        g.save(); g.transform(1, 0, -.45, 1, 0, 0); g.fillStyle = gr; g.fillRect(x, 0, w, H); g.restore();
+      }
+    });
+    const embers = [];
+    function updateEmbers(dt, heat) {
+      if (heat > .05) {
+        const n = 20 * heat * dt;                     // embers per frame, on average
+        for (let i = 0; i < 3; i++) if (Math.random() < n / 3 && embers.length < 90) {
+          const s = cpuPt(rand(-.7, .7), rand(-.7, .7)), dx = s.x - CPU.x, dy = s.y - CPU.y, d = Math.hypot(dx, dy) || 1;
+          const a = Math.atan2(dy, dx) + rand(-.6, .6);
+          embers.push({ x0: s.x, y0: s.y, ax: Math.cos(a), ay: Math.sin(a), spread: rand(260, 560), rise: rand(40, 170),
+                        t: 0, life: rand(2.2, 4), ph: rand(0, TAU), hue: rand(22, 44), sz: rand(.8, 1.3) });
+        }
+      }
+      for (const e of embers) e.t += dt;
+      for (let i = embers.length - 1; i >= 0; i--) if (embers[i].t >= embers[i].life) embers.splice(i, 1);
+    }
+    function drawEmbers(front) {                      // z: 0 at the processor .. 1 at us; the pet is at about .6
+      for (const e of embers) {
+        const z = e.t / e.life;
+        if ((z >= .6) !== front) continue;
+        const k = Math.pow(z, 1.7), x = e.x0 + e.ax * e.spread * k + Math.sin(p.T * 2 + e.ph) * 6 * z, y = e.y0 + e.ay * e.spread * k * .7 - e.rise * z;
+        const s = (1.1 + 3.8 * Math.pow(z, 1.5)) * e.sz;
+        const a = (1 - Math.pow(z, 3)) * (.6 + .4 * Math.sin(p.T * 19 + e.ph)) * Math.min(1, z * 8);
+        softEllipse(x, y, s * 3.2, s * 3.2, 0, [[0, `hsla(${e.hue},100%,62%,${.5 * a})`], [1, `hsla(${e.hue},100%,55%,0)`]]);
+        softEllipse(x, y, s, s, 0, [[0, `hsla(${e.hue + 12},100%,88%,${a})`], [1, `hsla(${e.hue},100%,70%,0)`]]);
+      }
+    }
+    function drawCpu(heat) {
+      if (heat < .01) return;
+      const vis = clamp(heat / .5, 0, 1), fl = .88 + .07 * Math.sin(p.T * 3.1) + .05 * Math.sin(p.T * 7.7);
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.globalCompositeOperation = 'lighter';       // the room fills with warm light (background only)
+      const gx = CPU.x * dpr, gy = CPU.y * dpr;
+      let gr = ctx.createRadialGradient(gx, gy, 0, gx, gy, 700 * dpr);
+      gr.addColorStop(0, `rgba(255,150,70,${.34 * heat * fl})`); gr.addColorStop(.45, `rgba(255,110,45,${.13 * heat})`); gr.addColorStop(1, 'rgba(255,90,40,0)');
+      ctx.fillStyle = gr; ctx.fillRect(0, 0, W * dpr, H * dpr);
+      ctx.fillStyle = `rgba(255,120,60,${.045 * heat})`; ctx.fillRect(0, 0, W * dpr, H * dpr);
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.globalAlpha = .6 * vis; ctx.drawImage(cpuBody, 0, 0);
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = heat * fl; ctx.drawImage(cpuHot, 0, 0);
+      ctx.globalAlpha = heat * fl; ctx.drawImage(cpuBloom, 0, 0); ctx.drawImage(cpuBloom, 0, 0);
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.globalAlpha = vis; ctx.drawImage(glass, 0, 0);
+      ctx.restore();
+      // the hot die is hidden behind the pet: its light spills around the pet's silhouette (back light)
+      ctx.save(); ctx.globalCompositeOperation = 'lighter';
+      softEllipse(p.x, p.y - R * .08, R * 1.32, R * 1.3, 0, [[0, 'rgba(255,140,60,0)'], [.68, 'rgba(255,140,60,0)'],
+        [.78, `rgba(255,150,70,${.3 * heat * fl})`], [1, 'rgba(255,120,50,0)']]);
+      ctx.restore();
+    }
     // very slow, faint colour clouds — give the darkness some depth
     const nebulae = [
       { c: [70, 85, 190], a: .11, r: 360, ox: -170, oy: -40, fx: .031, fy: .043, p: 0 },
@@ -769,6 +855,8 @@
         softEllipse(x, y, n.r * 1.25, n.r, 0, [[0, `rgba(${r},${g},${b},${n.a})`], [.5, `rgba(${r},${g},${b},${n.a * .45})`], [1, `rgba(${r},${g},${b},0)`]]);
       }
       drawMotes(false);
+      drawCpu(clamp(p.heatK.x, 0, 1));                // load: processor behind glass, warm room light
+      drawEmbers(false);                              // embers still behind the pet
 
       const s = p.squash.x;
       const cx = p.x, cy = p.y;
@@ -810,7 +898,6 @@
         wide: clamp(p.wide.x, 0, 1.2),                  // pondering: eyes a touch taller
         softEllipse, proj, whiteFur, bodyShading,
       });
-      drawSweat(cx, cy, R * sx, R * sy, p.headX.x * .5 + p.spinB.x, p.headY.x * .36);
       drawRings(cx, cy, true);                        // ... front halves over it
       drawAbsorb(cx, cy);
       drawHud(cx, cy);                                // reading strip in front of the eyes, over everything
@@ -818,6 +905,7 @@
 
       drawFx(cx, cy, 0, 0, 'z');
       drawFx(cx, cy, 0, 0, 'spark');
+      drawEmbers(true);                               // embers that have flown past the pet, towards us
       drawMotes(true);                                // out-of-focus motes in front
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.drawImage(vignette, 0, 0);
