@@ -18,8 +18,6 @@ window.BallPet = {
     ctx.fillStyle = g.whiteFur(cx, cy, rx, ry, R * 1.45);
     ctx.fillRect(cx - rx - 4, cy - ry - 4, rx * 2 + 8, ry * 2 + 8);
     g.bodyShading(cx, cy, rx, ry);
-    if (g.heat > .01)                                   // flushed when the PC is hot
-      softEllipse(cx, cy + ry * .15, rx * 1.05, ry * 1.05, 0, [[0, `rgba(255,105,95,${.26 * g.heat})`], [.7, `rgba(255,105,95,${.12 * g.heat})`], [1, 'rgba(255,105,95,0)']]);
 
     // capsule (pill) eyes: straight sides, fully round ends
     const open = 1 - closure;

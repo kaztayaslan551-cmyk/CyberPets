@@ -276,7 +276,7 @@
         gy = -.45;                                    // glance up before the boost
         if (k >= 1) {
           act.phase = 'boost'; act.t0 = T;
-          p.lift.v -= 470 * (1 - .45 * heat);         // a hot pet jumps lower
+          p.lift.v -= 470 * (1 - .25 * heat);         // a loaded pet jumps lower
           p.squash.v += 3.2;
           p.eyes.forEach((e, i) => { e.dy.v += 470 * EYE[i].g; });   // the jerk leaves the eyes behind
           if (ch.onBoost) ch.onBoost(p);
@@ -289,17 +289,16 @@
       }
 
       // breathing: slightly faster inhale, slower exhale; faster and deeper when hot, slow and deep asleep
-      const period = (3.9 - 1.7 * heat) * (1 - sleepK) + 6 * sleepK;
+      const period = (3.9 - .8 * heat) * (1 - sleepK) + 6 * sleepK;   // load: a bit faster
       p.breathPh = (p.breathPh + dt / period) % 1;
       const ph = p.breathPh;
       const br = ph < .42 ? easeInOut(ph / .42) : 1 - easeInOut((ph - .42) / .58);
-      const breath = (br - .5) * ch.breath * (1 + .9 * heat) * (1 + .5 * sleepK);
+      const breath = (br - .5) * ch.breath * (1 + .3 * heat) * (1 + .5 * sleepK);
 
       // hover: slow, non-repeating drift (sum of incommensurate sines); calmer asleep, lower when asleep / off
       const calm = 1 - .6 * sleepK;
       let hx = (16 * Math.sin(T * .29) + 6 * Math.sin(T * .71 + 1.3)) * calm;
       const hy = (9 * Math.sin(T * TAU / 4.8) + 3 * Math.sin(T * TAU / 2.3 + .7)) * calm + 40 * sleepK + 30 * offK - 10 * waitK;
-      if (heat > .85) hx += Math.sin(T * 47) * 2.2 * (heat - .85) / .15;     // trembles when overheating
       if (p.crashK.x > .05) hx += rand(-7, 7) * p.crashK.x;                    // glitch shake
 
       const liftAcc = 34 * (liftTarget - p.lift.x) - 4.6 * p.lift.v;
@@ -371,10 +370,13 @@
       }
     }
     function updateFx(dt, heat, sleepK) {
-      if (heat > .3 && p.T > p.nextSweat) {                    // drops appear on the upper sides and slide down
+      // load (level 1): light sweat. A drop beads up on the forehead / temples (it sits on the face, so it turns with
+      // the head), holds a moment, slides down along the head speeding up, and drips off. At most 3 at a time.
+      if (heat > .25 && p.T > p.nextSweat && p.fx.filter(f => f.kind === 'sweat').length < 3) {
         const side = Math.random() < .5 ? -1 : 1;
-        p.fx.push({ kind: 'sweat', side, u: side > 0 ? rand(-1.25, -.55) : Math.PI - rand(-1.25, -.55), t: 0, life: 9, fall: false, r: rand(3.5, 5.5) });
-        p.nextSweat = p.T + rand(.6, 1.4) / ((heat - .3) * 3);
+        p.fx.push({ kind: 'sweat', th: side * rand(.3, .75), ph: rand(-.78, -.5), t: 0, hold: rand(.6, 1.5), v: 0,
+                    fall: false, r: rand(3.6, 5.4) * R / 150, life: 20 });
+        p.nextSweat = p.T + rand(1.3, 2.8) / (.2 + (heat - .25) / .75);
       }
       if (sleepK > .7 && p.T > p.nextZ) {
         p.fx.push({ kind: 'z', x: p.x + R * .55, y: p.y - R * .75, t: 0, life: 3.2, r: rand(4, 7), ph: rand(0, TAU) });
@@ -386,10 +388,11 @@
         else if (f.kind === 'z') { f.y -= 22 * dt; f.x += Math.sin(p.T * 1.7 + f.ph) * 8 * dt; }
         else if (f.kind === 'sweat') {
           if (!f.fall) {
-            f.u += (f.side > 0 ? 1 : -1) * dt * (.35 + f.t * .5);          // slides along the body, speeding up
-            const lim = f.side > 0 ? .75 : Math.PI - .75;
-            if (f.side > 0 ? f.u > lim : f.u < lim) { f.fall = true; f.x = p.x + Math.cos(f.u) * R; f.y = p.y + Math.sin(f.u) * R; f.vx = f.side * 25; f.vy = 60; f.ft = 0; }
-          } else { f.ft += dt; f.vy += 700 * dt; f.x += f.vx * dt; f.y += f.vy * dt; if (f.ft > .7) f.t = f.life; }
+            if (f.t > f.hold) {                       // slides down the head, speeding up, drifting a bit outwards
+              f.v += .9 * dt; f.ph += f.v * dt; f.th += Math.sign(f.th) * f.v * .25 * dt;
+              if (f.ph > .62) f.detach = true;        // the draw pass turns it into a falling drop (needs screen coords)
+            }
+          } else { f.ft += dt; f.vy += 900 * dt; f.x += f.vx * dt; f.y += f.vy * dt; if (f.ft > .6) f.t = f.life; }
         }
       }
       p.fx = p.fx.filter(f => f.t < f.life);
@@ -404,20 +407,34 @@
           const a = Math.sin(Math.PI * f.t / f.life) * .5;
           ctx.strokeStyle = `rgba(200,212,255,${a})`; ctx.lineWidth = 1.6;
           ctx.beginPath(); ctx.arc(f.x, f.y, f.r * (1 + f.t * .25), 0, TAU); ctx.stroke();
-        } else if (kind === 'sweat') {
-          let x, y, a = 1;
-          if (!f.fall) { x = cx + Math.cos(f.u) * rx * .97; y = cy + Math.sin(f.u) * ry * .97; }
-          else { x = f.x; y = f.y; a = 1 - f.ft / .7; }
-          const r = f.r;
-          ctx.save(); ctx.translate(x, y); ctx.globalAlpha = a;
-          ctx.beginPath(); ctx.moveTo(0, -r * 1.7);
-          ctx.bezierCurveTo(r * .9, -r * .2, r, r, 0, r); ctx.bezierCurveTo(-r, r, -r * .9, -r * .2, 0, -r * 1.7);
-          const g = ctx.createLinearGradient(0, -r * 1.7, 0, r);
-          g.addColorStop(0, 'rgba(190,225,255,.75)'); g.addColorStop(1, 'rgba(120,180,255,.9)');
-          ctx.fillStyle = g; ctx.fill();
-          ctx.fillStyle = 'rgba(255,255,255,.85)'; ctx.beginPath(); ctx.arc(-r * .3, -r * .1, r * .25, 0, TAU); ctx.fill();
-          ctx.restore();
         }
+      }
+    }
+    function drawSweat(cx, cy, rx, ry, hyaw, hpitch) {
+      for (const f of p.fx) {
+        if (f.kind !== 'sweat') continue;
+        let x, y, a = 1, grow = 1, stretch = 1, rot = 0;
+        if (!f.fall) {
+          const q = proj(f.th, f.ph, hyaw, hpitch, cx, cy, rx, ry, .99);
+          if (q.z <= .05) continue;                   // round the back of the head: hidden
+          x = q.x; y = q.y;
+          grow = clamp(f.t / .45, 0, 1);              // beads up
+          stretch = 1 + Math.min(.5, f.v * .5);       // longer while it runs
+          rot = -Math.sign(f.th) * .25 * Math.min(1, f.v);   // follows the curve of the head
+          if (f.detach) { f.fall = true; f.x = x; f.y = y; f.vx = Math.sign(f.th) * 30; f.vy = 80; f.ft = 0; }
+        } else { x = f.x; y = f.y; a = 1 - f.ft / .6; stretch = 1.4; }
+        const r = f.r * (.35 + .65 * easeOut(grow));
+        ctx.save(); ctx.translate(x, y); ctx.rotate(rot); ctx.scale(1, stretch); ctx.globalAlpha = a;
+        // glossy teardrop: light blue body, a darker rim so it reads on the white body, a bright highlight
+        ctx.beginPath(); ctx.moveTo(0, -r * 1.6);
+        ctx.bezierCurveTo(r * .85, -r * .3, r * 1.02, r * .95, 0, r);
+        ctx.bezierCurveTo(-r * 1.02, r * .95, -r * .85, -r * .3, 0, -r * 1.6);
+        const g = ctx.createLinearGradient(0, -r * 1.6, 0, r);
+        g.addColorStop(0, 'rgba(205,232,255,.55)'); g.addColorStop(.6, 'rgba(150,200,255,.75)'); g.addColorStop(1, 'rgba(105,165,240,.9)');
+        ctx.fillStyle = g; ctx.fill();
+        ctx.strokeStyle = 'rgba(70,120,190,.55)'; ctx.lineWidth = .9 / stretch; ctx.stroke();
+        ctx.fillStyle = 'rgba(255,255,255,.9)'; ctx.beginPath(); ctx.ellipse(-r * .3, -r * .05, r * .2, r * .3, -.3, 0, TAU); ctx.fill();
+        ctx.restore();
       }
     }
     // ---------- thinking rings: three broken, multicoloured orbits made of light ----------
@@ -772,8 +789,8 @@
       ctx.translate(cx, cy); ctx.scale(zoom, zoom); ctx.rotate(lean); ctx.translate(-cx, -cy);
       // aura: cool blue; pulses warm amber while waiting for the user, reddens with heat
       const pulse = .5 + .5 * Math.sin(p.T * 2.4);
-      const ar = Math.round(185 + 70 * Math.max(waitK, heat)), ag = Math.round(200 - 20 * waitK - 80 * heat), ab = Math.round(255 - 140 * waitK - 130 * heat);
-      const aa = (.11 + waitK * .1 * pulse + heat * .05) * (1 - .5 * sleepK);
+      const ar = Math.round(185 + 70 * waitK), ag = Math.round(200 - 20 * waitK), ab = Math.round(255 - 140 * waitK);
+      const aa = (.11 + waitK * .1 * pulse) * (1 - .5 * sleepK);
       softEllipse(cx, cy + R * ch.aura.dy, R * ch.aura.r, R * ch.aura.r, 0, [[0, `rgba(${ar},${ag},${ab},${aa})`], [.55, `rgba(${ar},${ag},${ab},${aa * .36})`], [1, `rgba(${ar},${ag},${ab},0)`]]);
 
       // thinking: the space around the head lights up softly
@@ -793,7 +810,7 @@
         wide: clamp(p.wide.x, 0, 1.2),                  // pondering: eyes a touch taller
         softEllipse, proj, whiteFur, bodyShading,
       });
-      drawFx(cx, cy, R * sx, R * sy, 'sweat');
+      drawSweat(cx, cy, R * sx, R * sy, p.headX.x * .5 + p.spinB.x, p.headY.x * .36);
       drawRings(cx, cy, true);                        // ... front halves over it
       drawAbsorb(cx, cy);
       drawHud(cx, cy);                                // reading strip in front of the eyes, over everything
