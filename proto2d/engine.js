@@ -753,6 +753,12 @@
       const aa = (.11 + waitK * .1 * pulse + heat * .12) * (1 - .5 * sleepK);
       softEllipse(cx, cy + R * ch.aura.dy, R * ch.aura.r, R * ch.aura.r, 0, [[0, `rgba(${ar},${ag},${ab},${aa})`], [.55, `rgba(${ar},${ag},${ab},${aa * .36})`], [1, `rgba(${ar},${ag},${ab},0)`]]);
 
+      // load: a soft warm glow all around the silhouette (the body covers its inner part)
+      if (heat > .01) {
+        const fl = .95 + .05 * Math.sin(p.T * 2.3);
+        softEllipse(cx, cy, R * sx * 1.5, R * sy * 1.5, 0, [[0, 'rgba(255,140,60,0)'], [.6, `rgba(255,140,60,${.26 * heat * fl})`],
+          [.75, `rgba(255,125,50,${.1 * heat * fl})`], [1, 'rgba(255,110,40,0)']]);
+      }
       // thinking: the space around the head lights up softly
       const tv = clamp(p.thinkVis.x, 0, 1);
       if (tv > .02) {

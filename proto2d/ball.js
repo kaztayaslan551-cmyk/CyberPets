@@ -24,9 +24,9 @@ window.BallPet = {
       const fl = .95 + .03 * Math.sin(g.p.T * 2.3) + .02 * Math.sin(g.p.T * 5.1);   // barely alive, no flicker
       const ox = cx + rx * .04, oy = cy + ry * .1, r = R * (.35 + 1.05 * Math.pow(heat, .8));
       const a = Math.min(1, heat * 1.15) * fl;
-      softEllipse(ox, oy, r * sx, r * sy, 0, [[0, `rgba(255,214,150,${.9 * a})`], [.3, `rgba(255,158,72,${.82 * a})`],
-        [.65, `rgba(250,118,48,${.55 * a})`], [1, 'rgba(240,100,40,0)']]);
-      softEllipse(ox, oy, r * .35 * sx, r * .35 * sy, 0, [[0, `rgba(255,246,220,${.55 * a})`], [1, 'rgba(255,230,180,0)']]);
+      softEllipse(ox, oy, r * sx, r * sy, 0, [[0, `rgba(255,198,120,${.95 * a})`], [.3, `rgba(255,140,52,${.9 * a})`],
+        [.65, `rgba(246,104,36,${.66 * a})`], [1, 'rgba(236,90,30,0)']]);
+      softEllipse(ox, oy, r * .35 * sx, r * .35 * sy, 0, [[0, `rgba(255,240,205,${.42 * a})`], [1, 'rgba(255,230,180,0)']]);
     }
     g.bodyShading(cx, cy, rx, ry);
 
