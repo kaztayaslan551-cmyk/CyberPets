@@ -170,12 +170,12 @@
         } else if (p.concK.x > .5) {                  // "reading": small steps along a line, then back to its start
           p.readStep++;
           if (p.readStep > 5) { p.readStep = 0; p.readLine = (p.readLine + 1) % 3; }
-          p.micro = { x: -.08 + p.readStep * .035, y: -.015 + p.readLine * .015 };
+          p.micro = { x: -.11 + p.readStep * .048, y: -.02 + p.readLine * .02 };
           // reading speed: fast by default ("goes through information very fast"); while squinting it suddenly
           // switches to short bursts of very fast reading; rarely a whole segment at the old, calm pace
           const burst = T < p.burstUntil;
           p.nextMicro = T + (p.readSlow ? (p.readStep ? rand(.22, .36) : rand(.4, .6))
-                          : burst ? (p.readStep ? rand(.05, .075) : rand(.09, .12))
+                          : burst ? (p.readStep ? rand(.065, .09) : rand(.1, .13))
                           : (p.readStep ? rand(.11, .17) : rand(.2, .28)));
         } else { p.micro = { x: rand(-.035, .035), y: rand(-.025, .025) }; p.nextMicro = T + rand(.35, .9); }
       }
@@ -309,8 +309,12 @@
       if (dt > 0) { p.velX = (p.x - px) / dt; p.velY = (p.y - py) / dt; }
       const sVel = clamp(-p.velY * ch.stretch.k, ch.stretch.min, ch.stretch.max);   // vertical speed stretches the body
 
-      spring(p.lookX, p.gaze.x + p.micro.x, 520, 40, dt);
-      spring(p.lookY, gy + p.micro.y, 520, 40, dt);
+      // reading: crisp saccades — the eyes jump to the next word in ~40 ms and hold still (fixation), instead of
+      // gliding; that stop-and-go is what makes it read as "reading"
+      const crisp = thinking && p.readPhase !== 'ponder' && p.concK.x > .5;
+      const lk = crisp ? 9000 : 520, ld = crisp ? 1.4 * Math.sqrt(9000) : 40;   // ~30 ms jumps, then still
+      spring(p.lookX, p.gaze.x + p.micro.x, lk, ld, dt);
+      spring(p.lookY, gy + p.micro.y, lk, ld, dt);
       const sway = Math.sin(T * .55) * .05 + Math.sin(T * .23 + 1) * .03;
       spring(p.headX, p.gaze.x * .9 + sway, 50, 10.5, dt);   // the head ends up where the eyes are, only lags
       spring(p.headY, gy * .85, 50, 10.5, dt);
@@ -335,7 +339,8 @@
       const faceYaw = p.lookX.x * .5 + p.spinB.x;
       p.eyes.forEach((e, i) => {
         const c = EYE[i];
-        spring(e.yaw, faceYaw, c.k, c.d, dt);
+        const ek = crisp ? Math.max(c.k * 8, 9000) : c.k;               // stiffer while reading: no blur, only a hint of overlap
+        spring(e.yaw, faceYaw, ek, crisp ? 1.4 * Math.sqrt(ek) : c.d, dt);
         e.dy.v += -liftAcc * c.g * dt;              // body accelerates up -> eyes sink, and the other way round
         spring(e.dy, 0, c.kd, c.dd, dt);
       });
