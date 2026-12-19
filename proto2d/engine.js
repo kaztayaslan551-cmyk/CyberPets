@@ -83,6 +83,7 @@
       // thinking: concentration (concK), squint, head tilt, reading pattern, variations, absorbed particles
       concK: S(), squint: S(), tilt: S(), thinkSide: 1, readStep: 0, readLine: 0,
       nextThinkVar: 0, tiltUntil: 0, tiltDir: 1, hmmUntil: 0, wasThinking: false,
+      readPhase: 'read', readUntil: 0, turnUntil: 0,
       absorb: [], flashes: [], nextAbsorb: 0,
     };
     // yaw spring (k, d), vertical spring (kd, dd), how much the eye is thrown by body acceleration (g)
@@ -160,7 +161,9 @@
 
       if (T > p.nextGaze && act.phase === 'idle') pickGaze(false);
       if (T > p.nextMicro) {
-        if (p.concK.x > .5) {                         // "reading": small steps along a line, then back to its start
+        if (p.concK.x > .5 && p.readPhase === 'ponder') {   // making sense of it: eyes drift a little to the centre
+          p.micro = { x: -p.thinkSide * rand(.1, .16), y: rand(.06, .12) }; p.nextMicro = T + rand(.8, 1.4);
+        } else if (p.concK.x > .5) {                  // "reading": small steps along a line, then back to its start
           p.readStep++;
           if (p.readStep > 5) { p.readStep = 0; p.readLine = (p.readLine + 1) % 3; }
           p.micro = { x: -.08 + p.readStep * .035, y: -.015 + p.readLine * .015 };
@@ -174,17 +177,25 @@
       }
       // thinking: concentration and its small variations every 20-40 s (look to the other side / tilt / "hmm")
       const thinking = on && m.attention === 'thinking';
-      if (thinking && !p.wasThinking) { p.thinkSide = Math.random() < .5 ? -1 : 1; p.nextGaze = T; p.nextThinkVar = T + rand(12, 22); }
+      if (thinking && !p.wasThinking) {
+        p.thinkSide = Math.random() < .5 ? -1 : 1; p.nextGaze = T; p.nextThinkVar = T + rand(12, 22);
+        p.readPhase = 'read'; p.readUntil = T + rand(3.5, 7);
+      }
       p.wasThinking = thinking;
+      if (thinking && T > p.readUntil) {             // reading (squint) <-> pondering (idle eyes, "making sense of it")
+        if (p.readPhase === 'read') { p.readPhase = 'ponder'; p.readUntil = T + rand(1.3, 2.8); if (Math.random() < .5) startBlink('slow'); }
+        else { p.readPhase = 'read'; p.readUntil = T + rand(3.5, 7.5); p.readStep = 0; }
+      }
       if (thinking && T > p.nextThinkVar && act.phase === 'idle') {
         const r = Math.random();
-        if (r < .4) { p.thinkSide *= -1; p.nextGaze = T + .12; startBlink('slow'); }
+        if (r < .4) { p.thinkSide *= -1; p.nextGaze = T + .12; p.turnUntil = T + 1.2; startBlink('slow'); }   // eyes open up while turning
         else if (r < .75) { p.tiltUntil = T + rand(2.2, 3.6); p.tiltDir = Math.random() < .5 ? -1 : 1; }
         else { p.squash.v -= 1.9; p.hmmUntil = T + .9; }
         p.nextThinkVar = T + rand(20, 40);
       }
       spring(p.concK, thinking ? 1 : 0, 14, 7, dt);
-      spring(p.squint, (thinking ? .22 : 0) + (T < p.hmmUntil ? .14 : 0), 40, 11, dt);
+      const reading = thinking && p.readPhase === 'read' && T > p.turnUntil;
+      spring(p.squint, (reading ? 1 : 0) + (T < p.hmmUntil ? .35 : 0), 26, 8.5, dt);
       spring(p.tilt, thinking && T < p.tiltUntil ? p.tiltDir * .11 : 0, 18, 6.5, dt);
       if (p.thinkVis.x > .6 && T > p.nextAbsorb) spawnAbsorb();
       // random boosts / spins only when calm; a queued celebration goes first
@@ -260,6 +271,7 @@
       spring(p.zoom, 1 + .1 * waitK - .15 * offK, 120, 14, dt);
       updateFx(dt, heat, sleepK);
       updateAbsorb(dt);
+      updateRings(dt);
 
       // body turn (spin) with weight, then unwrap the full turn once it has settled
       spring(p.spinB, spinTarget(), 75, 12, dt);
@@ -355,31 +367,57 @@
         }
       }
     }
-    // ---------- thinking rings: broken, multicoloured orbits made of light (one per thinking agent, max 4) ----------
-    // incl: tilt towards the viewer (ellipse flatness), node: angle on screen, rad: size in R, flow: how fast the
-    // pattern of gaps runs along the ring, h0..h1: hue range along the ring
+    // ---------- thinking rings: three broken, multicoloured orbits made of light ----------
+    // Each ring has its own orientation, driven by springs: node (angle on screen), incl (tilt towards the
+    // viewer; < 90° = lower half in front, > 90° = upper half in front) and yaw (turn around the vertical).
+    // Now and then a ring turns, holds, swings over to the other vertical side (with a small overshoot),
+    // holds again... The three rings do it out of sync; a shared slow precession and small "sympathetic"
+    // nudges make them read as one process.
     const RINGS = [
-      { incl: 1.25, node: .45, rad: 1.3, flow: 1.1, h0: 185, h1: 265, ph: 0 },
-      { incl: 1.2, node: -.6, rad: 1.36, flow: -.85, h0: 320, h1: 400, ph: 2.1 },
-      { incl: 1.3, node: 1.45, rad: 1.24, flow: 1.35, h0: 205, h1: 325, ph: 4.2 },
-      { incl: 1.15, node: -1.25, rad: 1.33, flow: .75, h0: 40, h1: 160, ph: 1.3 },
+      { rad: 1.24, flow: 1.1, h0: 185, h1: 265, ph: 0 },
+      { rad: 1.33, flow: -.85, h0: 320, h1: 400, ph: 2.1 },
+      { rad: 1.41, flow: 1.3, h0: 205, h1: 325, ph: 4.2 },
     ];
-    const RING_N = 110;
-    function ringCount() { return Math.min(4, Math.max(1, p.mood.thinkCount || 1)); }
+    const angDiff = (a, b) => ((a - b + Math.PI) % TAU + TAU) % TAU - Math.PI;
+    [-.95, .25, 1.35].forEach((base, i) => {          // spread out, but not evenly
+      const rg = RINGS[i];
+      rg.node = S(base + rand(-.3, .3)); rg.incl = S(Math.random() < .5 ? rand(1.05, 1.3) : rand(1.84, 2.1)); rg.yaw = S(rand(-.6, .6));
+      rg.tNode = rg.node.x; rg.tIncl = rg.incl.x; rg.tYaw = rg.yaw.x; rg.next = rand(.8, 3.8);
+    });
+    function updateRings(dt) {
+      const T = p.T;
+      for (const rg of RINGS) {
+        if (T > rg.next) {
+          const r = Math.random(), dir = Math.random() < .5 ? -1 : 1;
+          if (r < .42) { rg.tNode += dir * rand(.45, 1.05); rg.tYaw += rand(-.45, .45); }           // turn
+          else if (r < .8) rg.tIncl = rg.tIncl > Math.PI / 2 ? rand(1.02, 1.3) : rand(1.84, 2.12);  // swing to the other side
+          else rg.tYaw += dir * rand(.6, 1.1);                                                    // roll around the vertical
+          for (const o of RINGS) if (o !== rg && Math.abs(angDiff(o.tNode, rg.tNode)) < .3) rg.tNode += dir * .45;  // no twins
+          for (const o of RINGS) if (o !== rg) { o.node.v += dir * rand(.04, .1); o.incl.v += rand(-.06, .06); }    // one process
+          rg.next = T + rand(2.6, 5.5);
+        }
+        spring(rg.node, rg.tNode, 7, 3.8, dt);
+        spring(rg.incl, rg.tIncl, 9, 3.0, dt);       // underdamped: a small overshoot when the swing stops
+        spring(rg.yaw, rg.tYaw, 6, 3.3, dt);
+      }
+    }
     function ringPoint(rg, a) {                       // point of a ring in units of its radius; z > 0 = in front
       const t = p.T;
-      const node = rg.node + .18 * Math.sin(t * .17 + rg.ph), incl = rg.incl + .06 * Math.sin(t * .23 + rg.ph * 1.7);
-      const x = Math.cos(a), y0 = Math.sin(a), y = y0 * Math.cos(incl);
-      return { x: x * Math.cos(node) - y * Math.sin(node), y: x * Math.sin(node) + y * Math.cos(node), z: y0 * Math.sin(incl) };
+      const node = rg.node.x + t * .045, incl = rg.incl.x, yaw = rg.yaw.x + .2 * Math.sin(t * .11);   // + shared precession
+      const x = Math.cos(a), y0 = Math.sin(a);
+      const y = y0 * Math.cos(incl), z = y0 * Math.sin(incl);
+      const xr = x * Math.cos(yaw) + z * Math.sin(yaw), zr = -x * Math.sin(yaw) + z * Math.cos(yaw);
+      return { x: xr * Math.cos(node) - y * Math.sin(node), y: xr * Math.sin(node) + y * Math.cos(node), z: zr };
     }
     function ringHue(rg, a) { return rg.h0 + (rg.h1 - rg.h0) * (.5 + .5 * Math.sin(a + p.T * .4 + rg.ph)); }
+    const RING_N = 110;
     function drawRings(cx, cy, front) {
       const vis = clamp(p.thinkVis.x, 0, 1);
       if (vis < .02) return;
-      const n = ringCount(), t = p.T;
+      const t = p.T, pts = [[], [], []];
       ctx.save(); ctx.lineCap = 'round';
-      for (let r = 0; r < n; r++) {
-        const rg = RINGS[r], rad = R * rg.rad * (.78 + .22 * vis);   // rings grow out of / shrink into the head
+      RINGS.forEach((rg, r) => {
+        const rad = R * rg.rad * (.78 + .22 * vis);   // rings grow out of / shrink into the head
         let prev = ringPoint(rg, 0);
         for (let k = 0; k < RING_N; k++) {
           const a1 = (k + 1) / RING_N * TAU, am = (k + .5) / RING_N * TAU;
@@ -401,16 +439,37 @@
                 ctx.fillStyle = `hsla(${hue},100%,74%,${.85 * al})`;
                 ctx.beginPath(); ctx.arc((x0 + x1) / 2, (y0 + y1) / 2, sz, 0, TAU); ctx.fill();
               }
+              if (front) pts[r].push({ x: (x0 + x1) / 2, y: (y0 + y1) / 2, hue, al });
             }
           }
           prev = q;
         }
-      }
+      });
+      if (front) crossings(pts, t);
       ctx.restore();
+    }
+    // where two rings cross in front, their light gathers into a small spark that blends both colours
+    function crossings(pts, t) {
+      for (let i = 0; i < 3; i++) for (let j = i + 1; j < 3; j++) {
+        let found = 0;
+        for (let a = 0; a < pts[i].length && found < 3; a++) {
+          const A = pts[i][a];
+          for (const B of pts[j]) {
+            if (Math.abs(A.x - B.x) < 6 && Math.abs(A.y - B.y) < 6) {
+              const al = Math.min(A.al, B.al) * (.75 + .25 * Math.sin(t * 5 + a));
+              const hue = (A.hue + B.hue) / 2, x = (A.x + B.x) / 2, y = (A.y + B.y) / 2;
+              softEllipse(x, y, 16, 16, 0, [[0, `hsla(${hue},100%,85%,${.75 * al})`], [.35, `hsla(${hue},100%,72%,${.3 * al})`], [1, `hsla(${hue},100%,72%,0)`]]);
+              softEllipse(x, y, 4, 4, 0, [[0, `rgba(255,255,255,${.9 * al})`], [1, 'rgba(255,255,255,0)']]);
+              found++; a += 6;                          // one spark per crossing, not a row of them
+              break;
+            }
+          }
+        }
+      }
     }
     // particles leave the front of a ring and sink into the head
     function spawnAbsorb() {
-      const n = ringCount();
+      const n = RINGS.length;
       for (let tries = 0; tries < 5; tries++) {
         const r = Math.floor(Math.random() * n), rg = RINGS[r], a = rand(0, TAU), q = ringPoint(rg, a);
         if (q.z < .2) continue;
@@ -419,7 +478,7 @@
         p.absorb.push({ sx, sy, tx: sx * k, ty: sy * k, hue: ringHue(rg, a), t: 0, life: rand(.6, .9), bend: rand(-.15, .15) });
         break;
       }
-      p.nextAbsorb = p.T + rand(.25, .6) / n;
+      p.nextAbsorb = p.T + rand(.12, .3);
     }
     function updateAbsorb(dt) {
       for (const f of p.absorb) {
@@ -575,7 +634,7 @@
         eyes: p.eyes.map(e => ({ yaw: e.yaw.x, dy: e.dy.x })),             // each eye, with its own lag (left, right)
         hyaw: p.headX.x * .5 + p.spinB.x, hpitch: p.headY.x * .36,         // rest of the face (muzzle, ears)
         closure: Math.max(blinkClosure(), sleepK, offK, crashK * .75),
-        squint: clamp(p.squint.x, 0, .6),               // flat upper lid: concentration
+        squint: clamp(p.squint.x, 0, 1.3),              // 0 = idle eyes, 1 = reading squint
         softEllipse, proj, whiteFur, bodyShading,
       });
       drawFx(cx, cy, R * sx, R * sy, 'sweat');
@@ -626,7 +685,7 @@
     requestAnimationFrame(frame);
 
     // handles for debugging from the console: pet.api.update(1/240), pet.api.draw() ...
-    p.api = { update, draw, pickGaze, startBlink, startAction };
+    p.api = { update, draw, pickGaze, startBlink, startAction, rings: RINGS };
     window.pet = p;
     return p;
   }

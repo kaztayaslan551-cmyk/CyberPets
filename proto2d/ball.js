@@ -35,9 +35,14 @@ window.BallPet = {
       const oy = -(eh - ery);                         // the lid comes down from the top, the bottom stays
       ctx.save();
       ctx.translate(p.x, p.y - oy + eye.dy);
-      if (g.squint > .01) {                           // concentration: a flat upper lid cuts the top of the capsule
-        const lidY = oy - eh + 2 * eh * g.squint;
-        ctx.beginPath(); ctx.rect(-ew - 3, lidY, ew * 2 + 6, eh * 4); ctx.clip();
+      if (g.squint > .01) {                           // squint: upper lid comes down, lower lid rises in a soft curve
+        const sq = g.squint, x0 = -ew - 3, x1 = ew + 3;
+        const top = oy - eh + 2 * eh * .3 * sq, bot = oy + eh - 2 * eh * .18 * sq;
+        const slope = -side * .05 * sq;               // inner corner a touch lower: focused, not bored (more reads angry)
+        ctx.beginPath();
+        ctx.moveTo(x0, top + slope * x0); ctx.lineTo(x1, top + slope * x1);
+        ctx.lineTo(x1, bot); ctx.quadraticCurveTo(0, bot - eh * .38 * sq, x0, bot);
+        ctx.closePath(); ctx.clip();
       }
       ctx.beginPath(); ctx.roundRect(-ew, -ery, ew * 2, ery * 2, Math.min(ew, ery));
       const eg = ctx.createLinearGradient(0, oy - eh, 0, oy + eh);
