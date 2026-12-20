@@ -61,12 +61,19 @@
         <button data-power="off">Выключен</button><button data-power="crash">Сбой</button>
       </div>
       <div class="row"><label><input type="checkbox" id="telemetry"> Показывать телеметрию справа</label></div>
+      <div class="row"><label><input type="checkbox" id="away"> Пользователь отошёл (давно нет действий; снять галочку = вернулся)</label></div>
     </section>
   </div>
 
   <div class="stack">
     <section class="scen">
       <h2>Сценарии</h2>
+      <button id="celebrate">▶ Думает → Готово (сразу, без паузы от спама)</button>
+      <button data-scen="thinkwait">▶ Думает → Ждёт (через 3 с)</button>
+      <button id="hop">▶ Ждёт → прыжки и «а?» (ступень 15 с, сразу, как кольцо успокоится)</button>
+      <button id="greet">▶ Ждёт → пользователь отошёл → вернулся (встреча)</button>
+      <button id="peek">▶ Ждёт долго → подлетает к камере (ступени 1, 3, 7 мин, сразу)</button>
+      <button data-scen="thinkdone">Агент думает 4 с → завершил (через мозг, пауза 25 с)</button>
       <button data-scen="think3">Три агента думают</button>
       <button data-scen="mixed">Один думает, второй ждёт, третий завершил</button>
       <button data-scen="done3">Трое завершили одновременно (проверка спама)</button>
@@ -82,7 +89,7 @@
 </main>
 <script>
 "use strict";
-const state = { agents: [], load: 5, power: 'on', telemetry: false };
+const state = { agents: [], load: 5, power: 'on', telemetry: false, userIdle: 0 };   // userIdle: s without input (the agent sends the real one)
 let nextId = 1;
 const PRESETS = ['ChatGPT', 'Claude', 'Gemini', 'DeepSeek', 'Perplexity'];
 const STATUSES = [['idle', 'Покой'], ['thinking', 'Думает'], ['waiting', 'Ждёт'], ['done', 'Завершил']];
@@ -113,6 +120,7 @@ function render() {
   document.getElementById('loadv').textContent = state.load + '%';
   document.querySelectorAll('[data-power]').forEach(b => b.classList.toggle('on', b.dataset.power === state.power));
   document.getElementById('telemetry').checked = state.telemetry;
+  document.getElementById('away').checked = state.userIdle > 0;
   document.getElementById('heatFast').checked = !!state.heatFast;
 }
 
@@ -128,6 +136,25 @@ document.querySelectorAll('[data-power]').forEach(b => b.onclick = () => { state
 document.getElementById('telemetry').onchange = e => { state.telemetry = e.target.checked; send(); };
 // one-shot animation: a counter the screen watches, so it plays once per click
 document.getElementById('selfLook').onclick = () => { state.cmd = { type: 'selfLook', n: Date.now() }; send(); };
+document.getElementById('celebrate').onclick = () => { state.cmd = { type: 'thinkDone', n: Date.now() }; send(); };
+// a step of the waiting now (hops / up to the camera): if nobody waits yet, an agent thinks for a moment and starts waiting first
+const waitThen = type => {
+  if (!state.agents.some(a => a.status === 'waiting')) {
+    state.agents = []; addAgent('Claude', 'thinking'); state.power = 'on';
+    const a = state.agents[0];
+    setTimeout(() => { if (state.agents.includes(a)) { a.status = 'waiting'; send(); } }, 2500);
+  }
+  state.cmd = { type, n: Date.now() }; send();
+};
+document.getElementById('hop').onclick = () => waitThen('hop');
+document.getElementById('peek').onclick = () => waitThen('peek');
+document.getElementById('away').onchange = e => { state.userIdle = e.target.checked ? 600 : 0; send(); };
+// away -> back while waiting: if nobody waits yet, an agent starts waiting first
+document.getElementById('greet').onclick = () => {
+  if (!state.agents.some(a => a.status === 'waiting')) { state.agents = []; addAgent('Claude', 'waiting'); state.power = 'on'; }
+  state.userIdle = 600; send();
+  setTimeout(() => { state.userIdle = 0; send(); }, 2500);
+};
 document.getElementById('heatFast').onchange = e => { state.heatFast = e.target.checked; send(); };
 
 const SCEN = {
@@ -136,6 +163,16 @@ const SCEN = {
   done3() { if (state.agents.length < 3) { state.agents = []; addAgent('ChatGPT'); addAgent('Claude'); addAgent('Gemini'); }
             state.agents.forEach(a => a.status = 'done'); state.power = 'on'; },
   hotthink() { state.agents = []; addAgent('Claude'); state.load = 100; state.power = 'on'; },
+  thinkwait() {
+    state.agents = []; addAgent('Claude', 'thinking'); state.power = 'on';
+    const a = state.agents[0];
+    setTimeout(() => { if (state.agents.includes(a)) { a.status = 'waiting'; send(); } }, 3000);
+  },
+  thinkdone() {
+    state.agents = []; addAgent('Claude', 'thinking'); state.power = 'on';
+    const a = state.agents[0];
+    setTimeout(() => { if (state.agents.includes(a)) { a.status = 'done'; send(); } }, 4000);
+  },
   clear() { state.agents = []; state.load = 5; state.power = 'on'; },
 };
 document.querySelectorAll('[data-scen]').forEach(b => b.onclick = () => { SCEN[b.dataset.scen](); send(); });

@@ -28,22 +28,62 @@ window.BallPet = {
         [.65, `rgba(246,104,36,${.66 * a})`], [1, 'rgba(236,90,30,0)']]);
       softEllipse(ox, oy, r * .35 * sx, r * .35 * sy, 0, [[0, `rgba(255,240,205,${.42 * a})`], [1, 'rgba(255,230,180,0)']]);
     }
+    // "done": the rings' light burns in the core, like the load glow (the ball is hollow); then a short green light
+    const cel = g.celeb;
+    if (cel) {
+      for (const b of cel.blobs) {                   // a ring's light on its way from the entry spot into the core
+        softEllipse(b.x, b.y, b.r, b.r, 0, [[0, `hsla(${b.hue},100%,62%,${b.a})`], [1, `hsla(${b.hue},100%,62%,0)`]]);
+      }
+      const k = cel.core.k;
+      if (k > .01) {
+        const fl = .94 + .06 * Math.sin(g.p.T * 3.1), ox = cx + rx * .04, oy = cy + ry * .1;
+        const r = R * (.3 + .8 * k) * (1 - .22 * cel.core.sq), a = Math.min(1, k * 1.2) * fl, { h0, h1 } = cel.core;
+        softEllipse(ox, oy, r * sx, r * sy, 0, [[0, `hsla(${h0},100%,86%,${.95 * a})`], [.3, `hsla(${h0},100%,64%,${.85 * a})`],
+          [.65, `hsla(${h1},95%,60%,${.6 * a})`], [1, `hsla(${h1},95%,58%,0)`]]);
+        softEllipse(ox, oy, r * .33 * sx, r * .33 * sy, 0, [[0, `rgba(255,250,255,${.5 * a})`], [1, 'rgba(255,250,255,0)']]);
+      }
+      if (cel.green > .01) {                         // the hop: a soft green light from the core
+        const gk = cel.green, ox = cx + rx * .04, oy = cy + ry * .1, r = R * 1.05;
+        softEllipse(ox, oy, r * sx, r * sy, 0, [[0, `rgba(200,255,215,${.8 * gk})`], [.3, `rgba(110,240,150,${.7 * gk})`],
+          [.65, `rgba(80,220,130,${.4 * gk})`], [1, 'rgba(80,220,130,0)']]);
+      }
+    }
     g.bodyShading(cx, cy, rx, ry);
 
     // capsule (pill) eyes: straight sides, fully round ends
-    const open = 1 - closure;
+    const happy = g.happy || 0;                       // ^^ : the capsule closes and an arc pops up in its place
+    const open = 1 - Math.max(closure, Math.min(1, happy * 4));   // closed by the time the arc shows
     for (const side of [-1, 1]) {
       const eye = g.eyes[side < 0 ? 0 : 1];          // each eye has its own lag (overlap)
       const yaw = eye.yaw;
       const p = proj(side * .3, 0, yaw, pitch, cx, cy, rx, ry);
       if (p.z <= 0 || p.fx < .03) continue;
       const k = R / 150;                             // eye sizes were tuned at R = 150
-      const ew = 13 * k * p.fx;                       // half-width
-      const eh = 31 * k * p.fy * (1 + s * 1.3) * (1 + .1 * (g.wide || 0));   // half-height (taller when pondering)
+      // "huh?" (puzzled): normal-sized eyes, their tops lean towards each other; the left one
+      // (mirrored if puzzleSide = -1) sits a little higher, the right one a touch lower and
+      // tilts a bit more
+      const pz = g.puzzle || 0, b2 = side === (g.puzzleSide || 1);   // b2: the more tilted, lower eye
+      const pzH = 1, pzW = 1;                          // normal size
+      const pzY = -pz * (b2 ? 8 : 18) * k, roll = -side * pz * (b2 ? .1 : .08), pzX = -side * pz * 9 * k;   // and a little closer together
+      const ew = 13 * k * p.fx * pzW;                 // half-width
+      const eh = 31 * k * p.fy * (1 + s * 1.3) * (1 + .1 * (g.wide || 0)) * (1 + (g.eyePulse || 0)) * pzH;   // half-height (taller when pondering)
+      if (happy > .25) {
+        // ^^ : the closed-lid line (same place, width and thickness) bends up into a sharp ^; going back it flattens
+        // into that line and the eye opens from it, like the end of a blink
+        const c = Math.min(1.2, (happy - .25) / .75), yb = eh - 3 * k - Math.min(1, c) * eh * .75;   // rises to the eye middle
+        const w = ew - 3 * k + 5 * k * p.fx * c, bulge = 15 * k * c;
+        ctx.save();
+        ctx.translate(p.x, p.y + eye.dy);
+        ctx.strokeStyle = '#141729'; ctx.lineWidth = 6 * k + 2 * k * c; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+        ctx.beginPath(); ctx.moveTo(-w, yb); ctx.arcTo(0, yb - 1.25 * bulge, w, yb, 2.5 * k * c); ctx.lineTo(w, yb); ctx.stroke();   // a ^ with a just slightly rounded tip
+        ctx.restore();
+        continue;
+      }
       const ery = Math.max(eh * open, 3 * k);
       const oy = -(eh - ery);                         // the lid comes down from the top, the bottom stays
       ctx.save();
-      ctx.translate(p.x, p.y - oy + eye.dy);
+      ctx.translate(p.x + pzX, p.y - oy + eye.dy + pzY);
+      if (roll) { ctx.translate(0, oy); ctx.rotate(roll); ctx.translate(0, -oy); }   // around the eye's middle
       if (g.squint > .01) {                           // squint: upper lid comes down, lower lid rises in a soft curve
         const sq = g.squint, x0 = -ew - 3, x1 = ew + 3;
         const top = oy - eh + 2 * eh * .3 * sq, bot = oy + eh - 2 * eh * .18 * sq;

@@ -6,6 +6,13 @@
 <title>CyberPets — экран (симулятор)</title>
 </head>
 <body>
+<script>
+// reload guard, separate from the page script: even if an edit breaks the engine, the page reloads itself
+// once the files change again (the page script below has its own, faster check)
+(() => { let v = null; setInterval(async () => {
+  try { const n = (await (await fetch('/api/version')).json()).version; if (v !== null && n !== v) location.reload(); v = n; } catch (e) { }
+}, 2000); })();
+</script>
 <script src="engine.js"></script>
 <script src="brain.js"></script>
 <script src="ball.js"></script>
@@ -39,11 +46,13 @@
         ctx.beginPath(); ctx.roundRect(ROW_X - 8, y - 4, ROW_W + 16, ROW_H - 8, 12); ctx.fill();
       }
       const cy = y + (ROW_H - 16) / 2;
-      // icon: neutral colored circle with the initial (no real logos)
-      ctx.fillStyle = `hsl(${hue(a.name)},45%,${a.status === 'idle' ? 30 : 46}%)`;
-      ctx.beginPath(); ctx.arc(ROW_X + 16, cy, 16, 0, TAU); ctx.fill();
-      ctx.fillStyle = 'rgba(255,255,255,.92)'; ctx.font = '600 15px system-ui, sans-serif'; ctx.textAlign = 'center';
-      ctx.fillText((a.name[0] || '?').toUpperCase(), ROW_X + 16, cy + 1);
+      if (a.kind === 'claude') claudeLogo(ctx, ROW_X + 16, cy, 17, a.status === 'idle' ? .5 : 1);
+      else {                                         // unknown assistant: colored circle with the initial
+        ctx.fillStyle = `hsl(${hue(a.name)},45%,${a.status === 'idle' ? 30 : 46}%)`;
+        ctx.beginPath(); ctx.arc(ROW_X + 16, cy, 16, 0, TAU); ctx.fill();
+        ctx.fillStyle = 'rgba(255,255,255,.92)'; ctx.font = '600 15px system-ui, sans-serif'; ctx.textAlign = 'center';
+        ctx.fillText((a.name[0] || '?').toUpperCase(), ROW_X + 16, cy + 1);
+      }
       ctx.textAlign = 'left'; ctx.font = '15px system-ui, sans-serif';
       ctx.fillStyle = a.status === 'idle' ? 'rgba(200,208,230,.4)' : 'rgba(220,226,245,.85)';
       ctx.fillText(a.name.length > 14 ? a.name.slice(0, 13) + '…' : a.name, ROW_X + 42, cy + 1);
@@ -57,6 +66,26 @@
     ctx.restore();
   }
 
+  // Claude's mark: the terracotta spark -- rays of uneven length, wide at the centre, rounded tips
+  const CLAUDE_RAYS = [[0, 1], [.5, .78], [1.02, .95], [1.55, .7], [2.08, .98], [2.6, .8], [3.12, 1], [3.66, .74],
+                       [4.18, .96], [4.7, .82], [5.22, .99], [5.74, .72]];
+  function claudeLogo(ctx, x, y, r, alpha) {
+    ctx.save(); ctx.translate(x, y); ctx.rotate(-.2);
+    ctx.fillStyle = `rgba(217,119,87,${alpha})`;
+    for (const [a, len] of CLAUDE_RAYS) {
+      const L = r * len, w0 = r * .17, w1 = r * .07;
+      const c = Math.cos(a), s = Math.sin(a), nx = -s, ny = c;
+      ctx.beginPath();
+      ctx.moveTo(nx * w0, ny * w0);
+      ctx.lineTo(c * L + nx * w1, s * L + ny * w1);
+      ctx.arc(c * L, s * L, w1, a + Math.PI / 2, a - Math.PI / 2, true);
+      ctx.lineTo(-nx * w0, -ny * w0);
+      ctx.closePath(); ctx.fill();
+    }
+    ctx.beginPath(); ctx.arc(0, 0, r * .2, 0, TAU); ctx.fill();
+    ctx.restore();
+  }
+
   function statusGlyph(ctx, st, x, y, T) {
     if (st === 'thinking') {                         // three dots going round
       for (let i = 0; i < 3; i++) {
@@ -64,11 +93,14 @@
         ctx.fillStyle = `rgba(150,215,255,${.45 + .4 * Math.sin(a)})`;
         ctx.beginPath(); ctx.arc(x + Math.cos(a) * 7, y + Math.sin(a) * 7, 2.6, 0, TAU); ctx.fill();
       }
-    } else if (st === 'waiting') {                   // pulsing amber ring
-      const k = .5 + .5 * Math.sin(T * 4);
-      ctx.strokeStyle = `rgba(255,180,80,${.55 + .4 * k})`; ctx.lineWidth = 2.5;
-      ctx.beginPath(); ctx.arc(x, y, 6 + 3 * k, 0, TAU); ctx.stroke();
-      ctx.fillStyle = 'rgba(255,190,90,.95)'; ctx.beginPath(); ctx.arc(x, y, 3, 0, TAU); ctx.fill();
+    } else if (st === 'waiting') {                   // yellow "!" in a yellow ring, the space shows through
+      const k = .5 + .5 * Math.sin(T * 3), r = 11;
+      ctx.fillStyle = 'rgba(0,0,0,.35)'; ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.fill();
+      ctx.strokeStyle = `rgba(255,206,64,${.75 + .25 * k})`; ctx.lineWidth = 2.4;
+      ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.stroke();
+      ctx.fillStyle = 'rgb(255,210,72)';
+      ctx.beginPath(); ctx.roundRect(x - 1.6, y - 6.5, 3.2, 8.2, 1.6); ctx.fill();
+      ctx.beginPath(); ctx.arc(x, y + 4.8, 1.8, 0, TAU); ctx.fill();
     } else if (st === 'done') {                      // check mark, not seen yet
       ctx.strokeStyle = `rgba(120,230,150,${.7 + .25 * Math.sin(T * 1.6)})`; ctx.lineWidth = 3; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
       ctx.beginPath(); ctx.moveTo(x - 7, y); ctx.lineTo(x - 2, y + 5); ctx.lineTo(x + 8, y - 6); ctx.stroke();
@@ -94,6 +126,7 @@
   }
 
   // ---------- pet ----------
+  if (new URLSearchParams(location.search).has('device')) document.title = 'CyberPets — устройство';
   const pet = CyberPet.start(Object.assign({}, BallPet, { kiosk: true, overlay: drawPanels }));
 
   // touch / click on an agent row = "seen" / "I'm on it"
@@ -106,12 +139,26 @@
   });
 
   // ---------- brain tick (20 Hz) ----------
-  let last = performance.now() / 1000;
+  let last = performance.now() / 1000, demo = null;
   setInterval(() => {
     const now = performance.now() / 1000, dt = now - last; last = now;
     brain.cfg.heatSpeed = raw.heatFast ? 10 : 1;
     out = brain.update(raw, now, dt);
-    pet.setMood({ attention: out.attention, thinkCount: out.thinkCount, heat: out.heat, power: out.power });
+    // doneSoon: someone just finished and the celebration will play in a moment (nobody waiting, no cooldown)
+    const doneSoon = out.pendingDone > 0 && out.cooldownLeft <= 0 && out.attention !== 'waiting';
+    const mood = { attention: out.attention, thinkCount: out.thinkCount, heat: out.heat, power: out.power, doneSoon };
+    // demo "thinking -> done" from the control panel: think for a moment (unless already thinking), then celebrate.
+    // Bypasses the brain's gathering and cooldown, so it plays every time the button is pressed.
+    if (demo) {
+      if (!demo.fired) {
+        mood.attention = 'thinking'; mood.thinkCount = Math.max(1, out.thinkCount);
+        if (now >= demo.at) { demo.fired = true; pet.trigger({ type: 'celebrate' }); }
+      } else {
+        mood.doneSoon = true;                          // keep the rings until they dive in
+        if (pet.cel) demo = null;
+      }
+    }
+    pet.setMood(mood);
     for (const ev of out.events) {
       pet.trigger(ev);
       log.unshift(`${new Date().toLocaleTimeString()}  ${ev.type}${ev.count ? ' ×' + ev.count : ''}${ev.type === 'heatLevel' ? ` ${ev.from} → ${ev.to}` : ev.to ? ' → ' + ev.to : ''}`);
@@ -125,12 +172,14 @@
     try { raw = await (await fetch('/api/state')).json(); } catch (e) { /* server not up yet */ }
     // one-shot commands from the control panel (play an animation now); ignore the one already there at start
     const c = raw.cmd;
-    if (c && lastCmd !== undefined && c.n !== lastCmd) { pet.trigger({ type: c.type }); log.unshift(`${new Date().toLocaleTimeString()}  ${c.type} (вручную)`); }
+    if (c && lastCmd !== undefined && c.n !== lastCmd) {
+      if (c.type === 'thinkDone') demo = { at: performance.now() / 1000 + (pet.thinkVis.x > .9 && !pet.cel ? .3 : 2.8), fired: false };
+      else pet.trigger({ type: c.type }); log.unshift(`${new Date().toLocaleTimeString()}  ${c.type} (вручную)`); }
     lastCmd = c ? c.n : null;
   }
   async function report() {
     if (!out) return;
-    const body = JSON.stringify({ attention: out.attention, thinkCount: out.thinkCount, heat: out.heat, heatRaw: out.heatRaw, heatLevel: out.heatLevel, heatWhy: out.heatWhy,
+    const body = JSON.stringify({ view: [innerWidth, innerHeight, devicePixelRatio], win: new URLSearchParams(location.search).get('win'), attention: out.attention, thinkCount: out.thinkCount, heat: out.heat, heatRaw: out.heatRaw, heatLevel: out.heatLevel, heatWhy: out.heatWhy,
       power: out.power, pendingDone: out.pendingDone, cooldownLeft: out.cooldownLeft, panel: out.panel, log });
     try { await fetch('/api/display', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body }); } catch (e) { }
   }

@@ -19,3 +19,7 @@ desktop.ini
 
 # Simulator: Edge kiosk profile
 proto2d/.kiosk-profile/
+
+# PC agent: Edge profile of the emulated device window
+pcagent/.device-profile/
+pcagent/.pages/

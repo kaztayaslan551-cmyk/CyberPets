@@ -4,7 +4,8 @@
 //  Pure logic: no drawing, no I/O. This is the part that gets ported to the
 //  ESP32-P4 firmware. Input: raw data from the PC. Output: a decision.
 //
-//  raw = { agents: [{ id, name, status }], load: 0..100, gpu?: 0..100, throttle?: bool, power }
+//  raw = { agents: [{ id, name, status, kind? }], load: 0..100, gpu?: 0..100, throttle?: bool, power }
+//    kind: which assistant it is ('claude', ...), only for the icon on the side panel
 //    status: 'idle' | 'thinking' | 'waiting' | 'done'
 //    power:  'on' | 'sleep' | 'off' | 'crash'
 // ============================================================
@@ -15,6 +16,7 @@
     doneGather: 1.2,      // s to wait for more "done" events so they play as one
     doneCooldown: 25,     // s minimum between two celebrations
     waitRenudge: 90,      // s without an answer -> remind again
+    awayAfter: 120,       // s without any keyboard / mouse input: the user is away; the first input = back
     // PC load -> 3 discrete glow levels (0 calm, 1 working hard, 2 at the limit). Only long load counts,
     // levels go down later than they come up and one step at a time, so the pet never flickers orange/white.
     loadTau: 5,           // s, smoothing of the load (max of CPU and GPU)
@@ -39,6 +41,7 @@
       this.waitingSet = new Set();    // agents currently shown as waiting (not acknowledged)
       this.lastNudge = 0;
       this.power = 'on';
+      this.userAway = false;
     }
 
     // the user touched an agent row on the screen (or answered it)
@@ -78,8 +81,10 @@
       for (const r of raw.agents || []) {
         seen.add(r.id);
         let a = this.agents.get(r.id);
-        if (!a) { a = { id: r.id, name: r.name, raw: 'idle', since: now, thinking: false, idleSince: now, waitAck: false, doneSeen: true }; this.agents.set(r.id, a); }
-        a.name = r.name;
+        // an agent seen for the first time takes its status as it is: a session that was already finished
+        // when the pet started is not celebrated
+        if (!a) { a = { id: r.id, name: r.name, raw: r.status === 'done' ? 'done' : 'idle', since: now, thinking: false, idleSince: now, waitAck: false, doneSeen: true }; this.agents.set(r.id, a); }
+        a.name = r.name; a.kind = r.kind;
         if (r.status !== a.raw) {
           if (r.status === 'done') { a.doneSeen = false; this.queueDone(a.id, now); }
           if (r.status === 'waiting') a.waitAck = false;
@@ -122,15 +127,24 @@
       let attention = waiting.length ? 'waiting' : thinkCount ? 'thinking' : 'idle';
       if (this.power !== 'on') attention = 'idle';
 
+      // ---- the user: away for long (no input), then the first input = back; while waiting he greets you ----
+      if (raw.userIdle != null) {
+        if (raw.userIdle >= c.awayAfter) this.userAway = true;
+        else if (this.userAway && raw.userIdle < 2) {
+          this.userAway = false;
+          if (attention === 'waiting') events.push({ type: 'userBack' });
+        }
+      }
+
       // ---- side panel rows: waiting first, then unseen done, thinking, the rest ----
       const rank = a => (a.raw === 'waiting' && !a.waitAck) ? 0 : (a.raw === 'done' && !a.doneSeen) ? 1 : a.raw === 'thinking' ? 2 : 3;
       const panel = list.slice().sort((x, y) => rank(x) - rank(y)).map(a => ({
-        id: a.id, name: a.name,
+        id: a.id, name: a.name, kind: a.kind,
         status: a.raw === 'waiting' ? (a.waitAck ? 'acked' : 'waiting') : a.raw === 'done' ? (a.doneSeen ? 'idle' : 'done') : a.raw,
       }));
 
       return {
-        attention, thinkCount, heat, heatRaw: this.heatRaw, heatLevel: this.heatLevel, power: this.power, events, panel,
+        attention, thinkCount, heat, userAway: this.userAway, heatRaw: this.heatRaw, heatLevel: this.heatLevel, power: this.power, events, panel,
         heatWhy: this.heatWhy(),
         pendingDone: this.pendingDone.length,
         cooldownLeft: Math.max(0, c.doneCooldown - (now - this.lastCelebration)),
